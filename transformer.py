@@ -9,15 +9,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from baselines import A, D, OUT, cast_toward, map_prior, player_tendency, recent_casts, scores, tendency
-from dataset import MAPS, NEVER, buy_types, load, mid_round, site_table
-from features import (AT_SITE, BUYS, ELSEWHERE, FOCUS_WEIGHT, MAX_CASTS, N_SLOTS, N_STEPS, PARTS, PATH_SECONDS, SLOTS_PER_SIDE,
-                      STEP_SECONDS)
+from baselines import OUT, cast_toward, map_prior, player_tendency, recent_casts, scores, tendency
+from dataset import A, D, MAPS, N_SITES, NEVER, buy_types, load, mid_round, site_table
+from features import (AT_SITE, BUYS, ELSEWHERE, FOCUS_WEIGHT, MAX_CASTS, MOST, N_SLOTS, N_STEPS, PARTS, PAST_ROUNDS, PATH_SECONDS,
+                      SLOTS_PER_SIDE, STEP_SECONDS)
+from gru import SiteGRU
+from history import economy, past_rounds
 from metrics import show
-from stacks import MOST, report, seen_this_game, setup_table
+from stacks import report, seen_this_game, setup_table
 
 UNIT = 5000.0
-N_SITES = 3
 PATH_WEIGHT = 0.3
 VIEWS = ["full", "defenders", "attackers"]
 TEST_BATCHES = 20
@@ -93,7 +94,12 @@ class States:
             d["time"][:, None] / 50, d["age"][:, None] / 10 * theirs, tend[rows], d["round_game_past"][rows] / 5, last[rows],
             d["round_score"][rows] / 12, np.minimum(d["round_number"][rows][:, None], 25) / 12,
             spike.reshape(len(rows), 6), ((d["spike"] < 0) & own)[:, None], buys.reshape(R, -1)[rows],
-            fight.reshape(len(rows), 6), since)
+            fight.reshape(len(rows), 6), since, economy(d, view)[rows] if "economy" in parts else np.zeros((len(rows), 0)))
+        self.past = None
+        if "history" in parts:
+            general, where, there = past_rounds(d, view)
+            self.past = torch.from_numpy(np.concatenate([general, where.reshape(*general.shape[:2], -1)], 2))
+            self.past_real = torch.from_numpy(there)
 
         close = np.stack([near[:, who].copy() * known[:, who, None] for who in (A, slice(SLOTS_PER_SIDE, None))], 1).sum(2)
         self.sites = self.flat(
@@ -118,7 +124,8 @@ class States:
         agents = {a: i + 1 for i, a in enumerate(sorted(set(d["round_agents"][d["round_split"] == 0].ravel())))}
         self.agents = torch.tensor([[agents.get(a, 0) for a in r] for r in d["round_agents"]])
         self.sizes = dict(n_player=self.players.shape[-1], n_game=self.game.shape[-1], n_site=self.sites.shape[-1],
-                          n_cast=self.casts.shape[-1] + 1, n_agents=len(agents) + 1, n_abilities=len(abilities) + 1)
+                          n_cast=self.casts.shape[-1] + 1, n_past=self.past.shape[-1] if "history" in parts else 0,
+                          n_agents=len(agents) + 1, n_abilities=len(abilities) + 1)
         self.maps, self.label = torch.from_numpy(m).long(), torch.from_numpy(d["round_label"]).long()
         self.exists = torch.from_numpy(exists[m])
         self.now, later = destinations(d, rows)
@@ -147,6 +154,8 @@ class States:
         out |= {"mask": torch.from_numpy(mask), "agents": self.agents[idx], "maps": self.maps[idx],
                 "exists": self.exists[idx], "label": self.label[idx], "later": self.later[states],
                 "weight": torch.where(self.mid[states] & ("focus" in self.parts), FOCUS_WEIGHT, 1.0)}
+        if self.past is not None:
+            out |= {"past": self.past[idx], "past_real": self.past_real[idx]}
         if self.setup:
             trusted = self.setup["real"] & self.setup["known"][:, None]
             out |= {"counts": torch.from_numpy(self.setup["counts"][states]).long(),
@@ -182,7 +191,7 @@ class Attention(nn.Module):
 
 
 class SiteTransformer(nn.Module):
-    def __init__(self, n_player, n_game, n_site, n_cast, n_agents, n_abilities, parts=PARTS, setup=False,
+    def __init__(self, n_player, n_game, n_site, n_cast, n_past, n_agents, n_abilities, parts=PARTS, setup=False,
                  d=96, heads=4, blocks=3, dropout=0.15):
         super().__init__()
         self.setup, self.site_head, self.path_head = setup, setup or "sites" in parts, "paths" in parts and not setup
@@ -202,6 +211,10 @@ class SiteTransformer(nn.Module):
         self.score, self.head = nn.Linear(d, 1), nn.Linear(d, 1 if self.site_head else 4)
         self.path = nn.Linear(d, 4) if self.path_head else None
         self.counts = nn.Linear(d, MOST + 2) if setup else None
+        self.past = mlp(n_past, d) if n_past else None
+        self.ago = nn.Embedding(PAST_ROUNDS, d) if n_past else None
+        if n_past:
+            nn.init.normal_(self.ago.weight, std=0.1)
 
     def forward(self, b):
         B, T = b["players"].shape[:2]
@@ -218,6 +231,10 @@ class SiteTransformer(nn.Module):
         if "casts" in b:
             tokens.append(self.cast(b["casts"]) + self.ability(b["cast_name"]))
             real.append(b["cast_real"])
+        if self.past is not None:
+            past = self.past(b["past"]) + self.ago.weight
+            tokens.append(past[:, None].expand(B, T, -1, -1))
+            real.append(b["past_real"][:, None].expand(B, T, -1))
         x = torch.cat(tokens, 2) + self.map(b["maps"])[:, None, None] + self.position[:T, None]
         real = torch.cat(real, 2).reshape(B * T, -1)
 
@@ -236,6 +253,9 @@ class SiteTransformer(nn.Module):
         allowed = F.pad(b["exists"], (0, 1), value=True)
         paths = self.path(x[:, :, A]).masked_fill(~allowed[:, None, None], -1e4) if self.path_head else None
         return logits.masked_fill(~allowed[:, None], -1e4), paths
+
+
+MODELS = {"transformer": SiteTransformer, "gru": SiteGRU}
 
 
 def batches(s, rounds, size, device, shuffle=False):
@@ -315,8 +335,9 @@ def path_accuracy(model, s, rounds):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--view", choices=VIEWS, default="full")
+    parser.add_argument("--model", choices=list(MODELS), default="transformer")
     parser.add_argument("--without", choices=PARTS, nargs="+", default=[], help="inputs to leave out")
-    parser.add_argument("--name", help="file name under data/models, default transformer_<view>")
+    parser.add_argument("--name", help="file name under data/models, default <model>_<view>")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch", type=int, default=64)
@@ -332,7 +353,7 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     amp = torch.autocast(device, dtype=torch.float16, enabled=device == "cuda")
     parts = [p for p in PARTS if p not in args.without]
-    path = OUT / f"{args.name or f'transformer_{args.view}'}{'_test' * args.test}.pt"
+    path = OUT / f"{args.name or f'{args.model}_{args.view}'}{'_test' * args.test}.pt"
     resume = path.with_name(f"{path.stem}_resume.pt")
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -344,7 +365,7 @@ def main():
     if args.test:
         fit = fit[np.argsort(-s.n[fit], kind="stable")[:TEST_BATCHES * args.batch]]
         val, check, args.epochs, args.fresh = val[:256], check[:256], 1, True
-    model = SiteTransformer(**s.sizes, parts=parts, setup=s.setup is not None).to(device)
+    model = MODELS[args.model](**s.sizes, parts=parts, setup=s.setup is not None).to(device)
     decay = [p for p in model.parameters() if p.ndim > 1]
     rest = [p for p in model.parameters() if p.ndim <= 1]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.05}, {"params": rest, "weight_decay": 0.0}], lr=args.lr)
@@ -353,7 +374,7 @@ def main():
     scaler = torch.amp.GradScaler(device, enabled=device == "cuda")
     print(f"{path.stem}: {sum(p.numel() for p in model.parameters()):,} parameters on {device}, inputs {parts}", flush=True)
 
-    settings = {name: getattr(args, name) for name in ("view", "seed", "epochs", "batch", "lr")} | {"parts": parts}
+    settings = {name: getattr(args, name) for name in ("model", "view", "seed", "epochs", "batch", "lr")} | {"parts": parts}
     first, best = 0, math.inf
     if resume.exists() and not args.fresh:
         saved = torch.load(resume, map_location="cpu", weights_only=False)
