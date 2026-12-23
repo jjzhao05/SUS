@@ -37,6 +37,7 @@ MOST = 3
 NOWHERE = 3
 CLASSES = ["A", "B", "C", "nowhere"]
 AHEAD_SECONDS = 10.0
+ROTATE_SECONDS, SURE_SECONDS = 20.0, 4.0
 
 WIN_TYPES = ["opponentEliminated", "bombExploded", "bombDefused", "timeExpired"]
 PAST_ROUNDS = 5

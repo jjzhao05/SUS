@@ -1,8 +1,8 @@
 import numpy as np
 
 from features import (AHEAD_SECONDS, AT_SITE, BUYS, COMMIT_DISTANCE, ECO_BELOW, FULL_FROM, K, MOST, N_SLOTS, N_STEPS, NO_PLANT,
-                      NOWHERE, PISTOL_ROUNDS, PROCESSED_DIR, QUIET_SECONDS, ROOT, SET_DISTANCE, SET_MARGIN, SET_STEPS,
-                      SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
+                      NOWHERE, PISTOL_ROUNDS, PROCESSED_DIR, QUIET_SECONDS, ROOT, ROTATE_SECONDS, SET_DISTANCE, SET_MARGIN,
+                      SET_STEPS, SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS, SURE_SECONDS)
 
 CACHE = ROOT / "data" / "states.npz"
 SPLITS = {"train": 0.75, "val": 0.10, "test": 0.15}
@@ -242,6 +242,41 @@ def set_toward(d, rows):
     for back in range(1, SET_STEPS):
         held &= toward[np.maximum(index - back, first)] & (index - back >= first)[:, None]
     return held.any(1), held.argmax(1), spike[index, held.argmax(1)]
+
+
+def last_site(d, rows, site):
+    index, first = np.arange(len(rows)), d["round_start"][rows]
+    at = np.maximum.accumulate(np.where(site >= 0, index, -1))
+    return np.where(at >= first, site[np.maximum(at, 0)], -1)
+
+
+def places(d, rows, who):
+    last = (d["round_start"] + d["round_n"] - 1)[rows]
+    if who == A:
+        held, site, _ = set_toward(d, rows)
+        there = at_site(d, d["xy"][:, A], d["health"][:, A] > 0, rows)[1].sum(1) * 2 > (d["health"][:, A] > 0).sum(1)[:, None]
+        return np.where(there.any(1), there.argmax(1), np.where(held, site, -1))[:, None]
+    dist = at_site(d, d["xy"][:, D], d["health"][:, D] > 0, rows)[0]
+    order = np.sort(dist, 2)
+    site = np.where((order[..., 0] < COMMIT_DISTANCE) & (order[..., 0] + SET_MARGIN < order[..., 1]), dist.argmin(2), -1)
+    after = np.minimum(np.arange(len(rows)) + 1, last)
+    return np.where(site == site[after], site, -1)
+
+
+def rotations(d, rows, who):
+    index, last = np.arange(len(rows)), (d["round_start"] + d["round_n"] - 1)[rows]
+    steps = int(ROTATE_SECONDS / STEP_SECONDS)
+    moves = np.zeros((len(rows), N_SITES), bool)
+    for place in places(d, rows, who).T:
+        start = last_site(d, rows, place)
+        for k in range(1, steps + 1):
+            later = np.where(index + k <= last, place[np.minimum(index + k, last)], -1)
+            on = np.nonzero((later >= 0) & (start >= 0) & (later != start))[0]
+            moves[on, later[on]] = True
+    if who == D:
+        moves &= (d["health"][:, D] > 0).any(1)[:, None]
+    sure = (index + steps > last) | (d["age"][np.minimum(index + steps, last)] <= SURE_SECONDS)
+    return moves, sure[:, None] & site_table()[1][d["round_map"][rows]]
 
 
 if __name__ == "__main__":
