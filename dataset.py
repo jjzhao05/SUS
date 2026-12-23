@@ -1,7 +1,8 @@
 import numpy as np
 
-from features import (AT_SITE, BUYS, COMMIT_DISTANCE, ECO_BELOW, FULL_FROM, K, N_SLOTS, N_STEPS, NO_PLANT, PISTOL_ROUNDS,
-                      PROCESSED_DIR, QUIET_SECONDS, ROOT, SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
+from features import (AHEAD_SECONDS, AT_SITE, BUYS, COMMIT_DISTANCE, ECO_BELOW, FULL_FROM, K, MOST, N_SLOTS, N_STEPS, NO_PLANT,
+                      NOWHERE, PISTOL_ROUNDS, PROCESSED_DIR, QUIET_SECONDS, ROOT, SET_DISTANCE, SET_MARGIN, SET_STEPS,
+                      SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
 
 CACHE = ROOT / "data" / "states.npz"
 SPLITS = {"train": 0.75, "val": 0.10, "test": 0.15}
@@ -90,6 +91,23 @@ def first_kill(z, r):
     return 1 if actor[i] < SLOTS_PER_SIDE else -1, int(gap.argmin()) if gap.min() < AT_SITE else NO_PLANT
 
 
+def show_ups(s, sites, plant, plant_time):
+    alive = s["health"][:, A] > 0
+    gap = np.linalg.norm(s["xy"][:, A, None] - sites, axis=-1)
+    near = (gap < COMMIT_DISTANCE) & (gap.argmin(2)[..., None] == np.arange(len(sites))) & alive[..., None]
+    there = near.sum(1) * 2 > alive.sum(1)[:, None]
+    there &= np.concatenate([there[1:], there[-1:]])
+    target, until = np.full(len(alive), plant, np.int8), np.full(len(alive), np.inf, np.float32)
+    site, when = plant, plant_time if plant != NO_PLANT else np.inf
+    for i in range(len(alive) - 1, -1, -1):
+        if there[i].any():
+            site, when = int(there[i].argmax()), s["time"][i]
+        target[i], until[i] = site, when - s["time"][i]
+    shown = np.nonzero(there.any(1))[0]
+    last = int(there[shown[-1]].argmax()) if len(shown) else NOWHERE
+    return target, until, last if plant == NO_PLANT else plant
+
+
 def build():
     files = [np.load(path) for path in PROCESSED_DIR.glob("*.npz")]
     files.sort(key=lambda z: (str(z["scheduled"]), str(z["series_id"])))
@@ -109,16 +127,17 @@ def build():
             name, team = str(z["map"][r]), str(z["teams"][r][0])
             sites = np.array(SITE_XY[name])
             planted = not np.isnan(z["plant_time"][r])
-            label = int(np.linalg.norm(sites - z["plant_xy"][r], axis=1).argmin()) if planted else NO_PLANT
+            plant = label = int(np.linalg.norm(sites - z["plant_xy"][r], axis=1).argmin()) if planted else NO_PLANT
             so_far = game.setdefault((str(z["game_id"][r]), team), [np.zeros(4), -1])
             found = round_states(z, r)
             attackers = [str(p) for p in z["players"][r][:SLOTS_PER_SIDE]]
             if found is not None:
                 s, table = found
+                s["target"], s["until"], label = show_ups(s, sites, plant, float(z["plant_time"][r]))
                 add(states, s)
                 add(casts, table)
                 add(rounds, {
-                    "n": len(s["time"]), "casts": len(table["cast_time"]), "label": label, "map": MAPS.index(name), "split": split,
+                    "n": len(s["time"]), "casts": len(table["cast_time"]), "label": label, "plant": plant, "map": MAPS.index(name), "split": split,
                     "series": str(z["series_id"]), "game": str(z["game_id"][r]), "event": str(z["event"]), "number": int(z["number"][r]),
                     "score": z["score"][r], "starts": z["starts"][r], "agents": z["agents"][r],
                     "teams": z["teams"][r], "players": z["players"][r],
@@ -188,15 +207,41 @@ def at_site(d, xy, there, rows):
     return dist, (dist < COMMIT_DISTANCE) & (dist.argmin(2)[..., None] == np.arange(N_SITES))
 
 
-def setups(d, rows):
+def setups(d, rows, who=D):
     time, sampled = d["time"], d["time"] - d["age"]
     after = np.minimum(np.arange(len(rows)) + 1, len(rows) - 1)
     has_next = (rows[after] == rows) & (sampled[after] > time)
     wait = np.where(has_next, sampled[after] - time, np.inf)
     share = np.where(has_next, d["age"] / np.maximum(sampled[after] - sampled, 1e-6), 0)[:, None, None]
-    xy = d["xy"][:, D] * (1 - share) + d["xy"][after][:, D] * share
-    near = at_site(d, xy, d["health"][:, D] > 0, rows)[1]
+    xy = d["xy"][:, who] * (1 - share) + d["xy"][after][:, who] * share
+    near = at_site(d, xy, d["health"][:, who] > 0, rows)[1]
     return near, np.minimum(d["age"], wait) <= LABEL_SECONDS
+
+
+def arrivals(d, rows):
+    near, known = setups(d, rows, A)
+    last = (d["round_start"] + d["round_n"] - 1)[rows]
+    later = np.minimum(np.arange(len(rows)) + int(AHEAD_SECONDS / STEP_SECONDS), last)
+    return np.minimum(near.sum(1), MOST)[later], known[later][:, None] & site_table()[1][d["round_map"][rows]]
+
+
+def set_toward(d, rows):
+    sites, exists = site_table()
+    m, alive = d["round_map"][rows], d["health"][:, A] > 0
+    players = np.linalg.norm(d["xy"][:, A, None] - sites[m][:, None], axis=-1)
+    players = np.where(exists[m][:, None] & alive[..., None], players, FAR)
+    spike = np.where(exists[m], np.linalg.norm(d["spike_xy"][:, None] - sites[m], axis=-1), FAR)
+    toward = np.zeros((len(rows), N_SITES), bool)
+    for s in range(N_SITES):
+        others = np.delete(np.arange(N_SITES), s)
+        there = (players[..., s] < SET_DISTANCE) & (players[..., s] + SET_MARGIN < players[..., others].min(2))
+        carried = (spike[:, s] < SET_DISTANCE) & (spike[:, s] + SET_MARGIN < spike[:, others].min(1))
+        toward[:, s] = (there.sum(1) * 2 > alive.sum(1)) & carried
+    index, first = np.arange(len(rows)), d["round_start"][rows]
+    held = toward.copy()
+    for back in range(1, SET_STEPS):
+        held &= toward[np.maximum(index - back, first)] & (index - back >= first)[:, None]
+    return held.any(1), held.argmax(1), spike[index, held.argmax(1)]
 
 
 if __name__ == "__main__":
@@ -204,4 +249,4 @@ if __name__ == "__main__":
     for i, name in enumerate(SPLITS):
         on = d["round_split"] == i
         print(f"{name}: {len(np.unique(d['round_series'][on]))} series, {on.sum()} rounds, "
-              f"{d['round_n'][on].sum()} states, {np.mean(d['round_label'][on] == NO_PLANT):.0%} without a plant")
+              f"{d['round_n'][on].sum()} states, {np.mean(d['target'][np.repeat(on, d['round_n'])] == NOWHERE):.0%} with no show-up left")
