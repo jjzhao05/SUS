@@ -25,6 +25,7 @@ COUNT_WEIGHT = 0.3
 ROTATE_WEIGHT = 1.0
 VIEWS = ["full", "defenders", "attackers"]
 TEST_BATCHES = 20
+WARMUP, LOWEST_RATE = 0.1, 0.05
 PLAYERS, ROUND, SITES = slice(0, N_SLOTS), N_SLOTS, slice(N_SLOTS + 1, N_SLOTS + 1 + N_SITES)
 TRACKS = N_SLOTS + 1 + N_SITES
 
@@ -367,6 +368,12 @@ def path_accuracy(model, s, rounds):
     return tuple(float(np.concatenate(x).mean()) for x in (right, still, moved))
 
 
+def learning_rate(done):
+    if done < WARMUP:
+        return LOWEST_RATE + (1 - LOWEST_RATE) * done / WARMUP
+    return LOWEST_RATE + (1 - LOWEST_RATE) * (1 + math.cos(math.pi * min((done - WARMUP) / (1 - WARMUP), 1))) / 2
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--view", choices=VIEWS, default="full")
@@ -374,7 +381,10 @@ def main():
     parser.add_argument("--without", choices=PARTS, nargs="+", default=[], help="inputs to leave out")
     parser.add_argument("--name", help="file name under data/models, default <model>_<view>")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--epochs", type=int, default=40)
+    parser.add_argument("--patience", type=int, default=8, help="epochs without a better val loss before stopping, 0 for never")
+    parser.add_argument("--dropout", type=float, default=0.3)
+    parser.add_argument("--decay", type=int, default=20, help="epoch at which the learning rate reaches its lowest")
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--threads", type=int, help="CPU threads, default all")
@@ -405,25 +415,26 @@ def main():
     if args.test:
         fit = fit[np.argsort(-s.n[fit], kind="stable")[:TEST_BATCHES * args.batch]]
         val, check, args.epochs, args.fresh = val[:256], check[:256], 1, True
-    model = MODELS[args.model](**s.sizes, parts=parts, setup=s.setup is not None).to(device)
+    model = MODELS[args.model](**s.sizes, parts=parts, setup=s.setup is not None, dropout=args.dropout).to(device)
     decay = [p for p in model.parameters() if p.ndim > 1]
     rest = [p for p in model.parameters() if p.ndim <= 1]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.05}, {"params": rest, "weight_decay": 0.0}], lr=args.lr)
-    total = args.epochs * max(len(fit) // args.batch, 1)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, args.lr, total_steps=total + 1, pct_start=0.1)
+    steps = min(args.decay, args.epochs) * max(len(fit) // args.batch, 1)
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda step: learning_rate(step / steps))
     scaler = torch.amp.GradScaler(device, enabled=device == "cuda")
     print(f"{path.stem}: {sum(p.numel() for p in model.parameters()):,} parameters on {device}, inputs {parts}", flush=True)
 
-    settings = {name: getattr(args, name) for name in ("model", "view", "seed", "epochs", "batch", "lr")}
+    kept = ("model", "view", "seed", "epochs", "batch", "lr", "patience", "dropout", "decay")
+    settings = {name: getattr(args, name) for name in kept}
     settings |= {"parts": parts, "target": "show-up and rotations"}
-    first, best = 0, math.inf
+    first, best, best_epoch = 0, math.inf, 0
     if resume.exists() and not args.fresh:
         saved = torch.load(resume, map_location="cpu", weights_only=False)
         if saved["settings"] != settings:
             parser.error(f"{resume.name} is from a run with other settings, add --fresh to start over")
         for part, name in ((model, "model"), (opt, "opt"), (sched, "sched"), (scaler, "scaler")):
             part.load_state_dict(saved[name])
-        first, best = saved["epoch"], saved["best"]
+        first, best, best_epoch = saved["epoch"], saved["best"], saved["best_epoch"]
         np.random.set_state(saved["numpy"])
         torch.set_rng_state(saved["torch"])
         if device == "cuda" and saved["cuda"] is not None:
@@ -431,6 +442,9 @@ def main():
         print(f"continuing after epoch {first}", flush=True)
 
     for epoch in range(first, args.epochs):
+        if args.patience and epoch - best_epoch >= args.patience:
+            print(f"stopped early, no better val loss for {args.patience} epochs", flush=True)
+            break
         model.train()
         start = time.perf_counter()
         for _, b in batches(s, fit, args.batch, device, shuffle=True):
@@ -452,10 +466,10 @@ def main():
         print(f"epoch {epoch + 1}/{args.epochs}: mid-round loss train {train_loss:.3f}, val {val_loss:.3f}, "
               f"{time.perf_counter() - start:.0f}s", flush=True)
         if val_loss < best:
-            best = val_loss
+            best, best_epoch = val_loss, epoch + 1
             save(model.state_dict(), path)
-        save({"settings": settings, "epoch": epoch + 1, "best": best, "model": model.state_dict(), "opt": opt.state_dict(),
-              "sched": sched.state_dict(), "scaler": scaler.state_dict(), "numpy": np.random.get_state(),
+        save({"settings": settings, "epoch": epoch + 1, "best": best, "best_epoch": best_epoch,
+              "model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(), "scaler": scaler.state_dict(), "numpy": np.random.get_state(),
               "torch": torch.get_rng_state(), "cuda": torch.cuda.get_rng_state() if device == "cuda" else None}, resume)
 
     if args.test:
@@ -465,6 +479,7 @@ def main():
         print(f"test passed on {device}{memory}, at most {trained / TEST_BATCHES * epoch_batches / 60:.1f} min per epoch")
         return
 
+    print(f"using epoch {best_epoch}, val {best:.3f}", flush=True)
     model.load_state_dict(torch.load(path, map_location=device))
     prob = predict(model, s, np.arange(len(split)))
     np.save(path.with_name(f"{path.stem}_probs.npy"), prob)
