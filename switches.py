@@ -3,32 +3,12 @@ import csv
 import numpy as np
 
 from baselines import OUT, cast_toward, map_prior, nearest_site, distances, recent_casts
-from dataset import A, D, FAR, MAPS, N_SITES, load, mid_round, site_table
-from features import DATA_DIR, NO_PLANT, STEP_SECONDS
+from dataset import A, D, MAPS, N_SITES, load, mid_round, set_toward, site_table
+from features import DATA_DIR, NOWHERE, SET_DISTANCE, SET_STEPS, STEP_SECONDS
 from stacks import setup_table
 
-SET_DISTANCE, SET_MARGIN, SET_STEPS = 4000.0, 1000.0, 3
 JUST_BEFORE = 6.0
 STAY, SWITCH, NONE = range(3)
-
-
-def set_toward(d, rows):
-    sites, exists = site_table()
-    m, alive = d["round_map"][rows], d["health"][:, A] > 0
-    players = np.linalg.norm(d["xy"][:, A, None] - sites[m][:, None], axis=-1)
-    players = np.where(exists[m][:, None] & alive[..., None], players, FAR)
-    spike = np.where(exists[m], np.linalg.norm(d["spike_xy"][:, None] - sites[m], axis=-1), FAR)
-    toward = np.zeros((len(rows), N_SITES), bool)
-    for s in range(N_SITES):
-        others = np.delete(np.arange(N_SITES), s)
-        there = (players[..., s] < SET_DISTANCE) & (players[..., s] + SET_MARGIN < players[..., others].min(2))
-        carried = (spike[:, s] < SET_DISTANCE) & (spike[:, s] + SET_MARGIN < spike[:, others].min(1))
-        toward[:, s] = (there.sum(1) * 2 > alive.sum(1)) & carried
-    index, first = np.arange(len(rows)), d["round_start"][rows]
-    held = toward.copy()
-    for back in range(1, SET_STEPS):
-        held &= toward[np.maximum(index - back, first)] & (index - back >= first)[:, None]
-    return held.any(1), held.argmax(1), spike[index, held.argmax(1)]
 
 
 def triggers(d, rows, site, setup):
@@ -82,7 +62,7 @@ def show_triggers(d, rows, on, site, spike, setup, outcome):
     alive = np.stack([(d["health"][:, who] > 0).sum(1) for who in (A, D)], 1)
     ready = on & (np.arange(len(rows)) - d["round_start"][rows] >= SET_STEPS) & (alive > 0).all(1)
     group = np.unique(np.stack([d["round_map"][rows] * 3 + site, d["time"] // 20, spike // 1000]), axis=1, return_inverse=True)[1].ravel()
-    print(f"\n{'just before, while set on a site':34s}{'rounds':>8s}{'switch':>9s}{'without':>9s}{'no plant':>10s}{'without':>9s}")
+    print(f"\n{'just before, while set on a site':34s}{'rounds':>8s}{'switch':>9s}{'without':>9s}{'nowhere':>10s}{'without':>9s}")
     for name, (happened, not_happened) in triggers(d, rows, site, setup).items():
         happened, not_happened = happened & ready, not_happened & ready
         c = compare(happened, not_happened, group, outcome)
@@ -97,7 +77,7 @@ def show_payoff(d, rows, on, site, setup, outcome, won, call):
     groups |= {"test, set on a stack, model called it": on & test & stacked & called,
                "test, set on a stack, model missed it": on & test & stacked & ~called,
                "test, model called a stack, none there": on & test & setup["known"] & ~stacked & called}
-    print(f"\n{'first such moment in each round':42s}{'rounds':>8s}" + "".join(f"{n:>13s}{'won':>7s}" for n in ("stayed", "switched", "no plant")))
+    print(f"\n{'first such moment in each round':42s}{'rounds':>8s}" + "".join(f"{n:>13s}{'won':>7s}" for n in ("stayed", "switched", "nowhere")))
     for name, mask in groups.items():
         i = one_per_round(mask, rows)
         cells = [(outcome[i] == k, won[i][outcome[i] == k]) for k in (STAY, SWITCH, NONE)]
@@ -105,18 +85,18 @@ def show_payoff(d, rows, on, site, setup, outcome, won, call):
 
 
 def show_stacks(d, rows, mid, setup, call, won):
-    label, m = d["round_label"], d["round_map"][rows]
+    target, m = d["target"], d["round_map"][rows]
     test, real = d["round_split"][rows] == 2, setup["real"]
     alive = np.stack([(d["health"][:, who] > 0).sum(1) for who in (A, D)], 1)
     ahead = np.sign(alive[:, 0] - alive[:, 1]) + 1
     clean = mid & setup["known"]
-    print(f"\n{'test rounds with a stack mid-round':42s}{'rounds':>8s}{'hit it':>9s}{'usually':>9s}{'hit other':>11s}{'no plant':>10s}"
-          f"{'won if hit':>12s}{'won if other':>14s}")
+    print(f"\n{'test rounds with a stack mid-round':42s}{'rounds':>8s}{'go there':>10s}{'usually':>9s}{'elsewhere':>11s}{'nowhere':>10s}"
+          f"{'won there':>12s}{'won elsewhere':>14s}")
     key = (m * 100 + np.minimum(d["time"] // 20, 4).astype(int) * 10 + ahead)
     rates = np.zeros((key.max() + 1, N_SITES))
     for s in range(N_SITES):
         on = clean & ~setup["stacked"][:, s] & real[:, s]
-        rates[:, s] = np.bincount(key[on], label[rows][on] == s, len(rates)) / np.maximum(np.bincount(key[on], None, len(rates)), 1)
+        rates[:, s] = np.bincount(key[on], target[on] == s, len(rates)) / np.maximum(np.bincount(key[on], None, len(rates)), 1)
     for name, want in (("all", None), ("model called it", True), ("model missed it", False)):
         hits, usual, other, none, wins, wins_other = [], [], [], [], [], []
         seen = set()
@@ -126,44 +106,37 @@ def show_stacks(d, rows, mid, setup, call, won):
             if (rows[a], b) in seen or (want is not None and called != want):
                 continue
             seen.add((rows[a], b))
-            r = rows[a]
-            hits.append(label[r] == b)
+            hits.append(target[a] == b)
             usual.append(rates[key[a], b])
-            none.append(label[r] == NO_PLANT)
-            other.append(label[r] not in (b, NO_PLANT))
+            none.append(target[a] == NOWHERE)
+            other.append(target[a] not in (b, NOWHERE))
             (wins if hits[-1] else wins_other if other[-1] else []).append(won[a])
-        print(f"{name:42s}{len(hits):8d}{np.mean(hits):9.1%}{np.mean(usual):9.1%}{np.mean(other):11.1%}{np.mean(none):10.1%}"
+        print(f"{name:42s}{len(hits):8d}{np.mean(hits):10.1%}{np.mean(usual):9.1%}{np.mean(other):11.1%}{np.mean(none):10.1%}"
               f"{np.mean(wins):12.0%}{np.mean(wins_other):14.0%}")
 
 
-def show_model(d, rows, probs, switched, stayed, left_at, label):
-    left = d["round_plant_time"][rows] - d["time"]
-    print(f"\n{'test, right site':34s}" + "".join(f"{k:>18s}" for k in probs))
-    for title, which in (("switched", switched), ("stayed", stayed)):
-        for lo in (30, 20, 15, 10, 6, 2):
-            on = which[rows] & (left > lo) & (left <= lo + STEP_SECONDS)
-            cells = [(p[on, :3].argmax(1) == label[rows][on]).mean() for p in probs.values()]
-            print(f"{f'{title}, {lo}-{lo + 2:.0f} s before the plant':34s}" + "".join(f"{c:18.1%}" for c in cells) + f"{on.sum():8d}")
-    moment = left_at[np.nonzero(switched)[0]]
-    print(f"\n{len(moment)} switches in test, last moment set on the old site to the plant: "
-          f"median {np.median(left[moment]):.0f} s")
-    for step in (0, 1, 2, 3, 5):
-        i = moment + step
-        i = i[(rows[np.minimum(i, len(rows) - 1)] == rows[moment])]
-        cells = [(p[i, :3].argmax(1) == label[rows[i]]).mean() for p in probs.values()]
-        odds = [(p[i, label[rows[i]]] / p[i, :3].sum(1)).mean() for p in probs.values()]
-        print(f"{f'{step * 2} s after that moment':34s}" + "".join(f"{f'{c:.0%} (odds {o:.0%})':>18s}" for c, o in zip(cells, odds)))
+def show_model(d, rows, probs, switch, stay):
+    target, until = d["target"].astype(int), d["until"]
+    print(f"\n{'test, right site while set on one':34s}" + "".join(f"{k:>18s}" for k in probs))
+    for title, which in (("switching", switch), ("staying", stay)):
+        for lo, hi in ((0, 6), (6, 12), (12, 20), (20, 60)):
+            on = which & (until > lo) & (until <= hi)
+            cells = [(p[on, :3].argmax(1) == target[on]).mean() for p in probs.values()]
+            print(f"{f'{title}, {lo}-{hi} s before':34s}" + "".join(f"{c:18.1%}" for c in cells) + f"{on.sum():8d}")
+    index = np.nonzero(switch)[0]
+    leaving = index[np.unique(rows[index][::-1], return_index=True)[1] * -1 + len(index) - 1]
+    print(f"\n{len(leaving)} test rounds with a switch, last moment set on the old site to showing up on the new one: "
+          f"median {np.median(until[leaving]):.0f} s")
     for name, p in probs.items():
         lead = []
-        for r in np.nonzero(switched)[0]:
-            run = np.arange(d["round_start"][r], d["round_start"][r] + d["round_n"][r])
-            right = p[run, :3].argmax(1) == label[r]
-            wrong = np.nonzero(~right)[0]
+        for i in leaving:
+            run = np.arange(i, i + int(np.ceil(until[i] / STEP_SECONDS)))
+            wrong = np.nonzero(p[run, :3].argmax(1) != target[i])[0]
             start = wrong[-1] + 1 if len(wrong) else 0
-            lead.append(left[run[start]] if start < len(run) else 0)
+            lead.append(until[run[start]] if start < len(run) else 0)
         lead = np.array(lead)
-        print(f"{name}: settles on the new site a median {np.median(lead):.0f} s before the plant, "
-              f"10+ s in {np.mean(lead >= 10):.0%}, never in {np.mean(lead == 0):.0%}")
+        print(f"{name}: settles on the new site before they show up in {np.mean(lead > 0):.0%}, by {np.median(lead[lead > 0]):.0f} s "
+              f"at the median, 10+ s in {np.mean(lead >= 10):.0%}")
 
 
 def show_odds(d, rows, on, site, outcome, probs):
@@ -183,7 +156,7 @@ def names_of(d):
         return {row["series_id"]: row for row in csv.DictReader(f)}
 
 
-def show_examples(d, rows, picks, site, setup, call, full, label, count=6):
+def show_examples(d, rows, picks, site, setup, call, full, count=6):
     series = names_of(d)
     letters = "ABC"
     for i in picks[:count]:
@@ -192,30 +165,24 @@ def show_examples(d, rows, picks, site, setup, call, full, label, count=6):
         print(f"{info['teams']}, {info['event']}, {info['scheduled_start'][:10]}, {MAPS[d['round_map'][r]]} round {d['round_number'][r]}:",
               f"{d['time'][i]:.0f} s set on {letters[site[i]]}, defenders per site {setup['counts'][i].tolist()},",
               f"stack odds {[round(float(x), 2) for x in call[i]]}, site odds {[round(float(x), 2) for x in full[i]]},",
-              f"{(d['health'][i, A] > 0).sum()}v{(d['health'][i, D] > 0).sum()}, planted {letters[label[r]]} at",
-              f"{d['round_plant_time'][r]:.0f} s, attackers {'won' if d['round_attack_won'][r] else 'lost'}")
+              f"{(d['health'][i, A] > 0).sum()}v{(d['health'][i, D] > 0).sum()}, showed up on {letters[d['target'][i]]} at",
+              f"{d['time'][i] + d['until'][i]:.0f} s, attackers {'won' if d['round_attack_won'][r] else 'lost'}")
 
 
 def main():
     d = load()
     rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
-    label, won = d["round_label"], d["round_attack_won"][rows]
+    target, won = d["target"], d["round_attack_won"][rows]
     mid = mid_round(d)[0]
     setup = setup_table(d, rows)
     held, site, spike = set_toward(d, rows)
-    on = held & mid
-    outcome = np.where(label[rows] == NO_PLANT, NONE, np.where(label[rows] == site, STAY, SWITCH))
+    on = held & mid & (d["until"] > 0)
+    outcome = np.where(target == NOWHERE, NONE, np.where(target == site, STAY, SWITCH))
 
-    planted = label != NO_PLANT
-    changed, ever = np.zeros(len(label), bool), np.zeros(len(label), bool)
-    changed[rows[on & (outcome == SWITCH)]] = True
-    ever[rows[on]] = True
-    print(f"set on a site mid-round: {ever.mean():.0%} of rounds; of those with a plant, {changed[ever & planted].mean():.1%} switched, "
-          f"{changed.sum()} rounds")
+    ever, changed = np.unique(rows[on]), np.unique(rows[on & (outcome == SWITCH)])
     three = site_table()[1][d["round_map"]].all(1)
-    print(f"two-site maps {changed[ever & planted & ~three].mean():.1%}, three-site maps {changed[ever & planted & three].mean():.1%}")
-    wins = d["round_attack_won"]
-    print(f"attackers won: switched and planted {wins[changed].mean():.1%}, stayed and planted {wins[ever & planted & ~changed].mean():.1%}")
+    print(f"set on a site mid-round without being there: {len(ever)} rounds; showed up somewhere else in {len(changed) / len(ever):.1%}, "
+          f"two-site maps {(~three[changed]).sum() / (~three[ever]).sum():.1%}, three-site maps {three[changed].sum() / three[ever].sum():.1%}")
 
     call = np.load(OUT / "stacks_probs.npz")["stacks"]
     prior = map_prior(d)
@@ -225,19 +192,17 @@ def main():
     show_payoff(d, rows, on, site, setup, outcome, won, call)
     show_stacks(d, rows, mid, setup, call, won)
 
-    test = d["round_split"] == 2
-    left_at = np.zeros(len(label), int)
-    left_at[rows[on & (outcome == SWITCH)]] = np.nonzero(on & (outcome == SWITCH))[0]
-    show_model(d, rows, probs, changed & test, ever & planted & ~changed & test, left_at, label)
+    test = d["round_split"][rows] == 2
+    show_model(d, rows, probs, on & test & (outcome == SWITCH), on & test & (outcome == STAY))
     show_odds(d, rows, on, site, outcome, {k: probs[k] for k in ("all players", "defenders")})
 
     index = np.arange(len(rows))
-    stacked = on & test[rows] & setup["known"] & setup["stacked"][index, site]
+    stacked = on & test & setup["known"] & setup["stacked"][index, site]
     print("\nswitched off a stack")
-    show_examples(d, rows, one_per_round(stacked & (outcome == SWITCH), rows)[::7], site, setup, call, probs["all players"], label)
+    show_examples(d, rows, one_per_round(stacked & (outcome == SWITCH), rows)[::7], site, setup, call, probs["all players"])
     print("\nwalked into a stack the model called, and lost")
     show_examples(d, rows, one_per_round(stacked & (outcome == STAY) & ~won & (call[index, site] >= 0.5), rows)[::5], site, setup, call,
-                  probs["all players"], label)
+                  probs["all players"])
 
 
 if __name__ == "__main__":
