@@ -1,0 +1,57 @@
+# Claude / AI assistant files: local only, never committed
+[Cc][Ll][Aa][Uu][Dd][Ee].[Mm][Dd]
+[Cc][Ll][Aa][Uu][Dd][Ee].[Ll][Oo][Cc][Aa][Ll].[Mm][Dd]
+.claude/
+
+# Data: GRID hackathon data is licensed and must never be committed,
+# including decompressed copies and extracts
+/data/
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.csv
+*.parquet
+*.feather
+*.arrow
+*.npy
+*.npz
+*.pkl
+*.sqlite
+*.sqlite3
+*.db
+*.duckdb
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+
+# JetBrains: the hackathon encourages committing .idea, so only
+# personal and sensitive files are ignored
+.idea/**/workspace.xml
+.idea/**/usage.statistics.xml
+.idea/**/shelf/
+.idea/**/dataSources/
+.idea/**/dataSources.local.xml
+.idea/**/httpRequests/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
