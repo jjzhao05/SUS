@@ -4,6 +4,8 @@
     +utility  first + ability casts          +sites  first + shared site scoring
     +players  first + player tendencies      +buys   first + buy types
     +paths    first + each attacker's destination as a second target
+    +lulls    first + time and place of the last fight
+    +focus    first + mid-round states weighed more in training
     all       everything
 
 The seeds show how much a score moves by chance; a change only counts if it moves the mean
@@ -29,8 +31,8 @@ from features import PARTS, ROOT
 
 RUNS = OUT / "experiments"
 VARIANTS = {"first": [], **{f"+{part}": [part] for part in PARTS}, "all": PARTS}
-BUCKETS = ["20 s into the round", "20-22 s before the plant", "10-12 s before the plant",
-           "two-site maps", "three-site maps", "all states"]
+BUCKETS = ["mid-round, as a lull starts", "mid-round, all states", "mid-round, 10+ s before the plant",
+           "mid-round, two-site maps", "mid-round, three-site maps", "all states"]
 
 
 def run(model, view, variant, seed, extra):
@@ -52,7 +54,7 @@ def run(model, view, variant, seed, extra):
 def table(model, view, split):
     """Site accuracy and log loss, mean and spread over the seeds."""
     print(f"\n{model}, {view}, {split}: site accuracy % (+- sd over seeds) / log loss (+- sd)")
-    print(f"{'':26s}" + "".join(f"{v:>28s}" for v in VARIANTS))
+    print(f"{'':36s}" + "".join(f"{v:>28s}" for v in VARIANTS))
     for bucket in BUCKETS:
         cells = []
         for variant in VARIANTS:
@@ -63,7 +65,7 @@ def table(model, view, split):
                 continue
             (acc, loss), (acc_sd, loss_sd) = runs.mean(0), runs.std(0, ddof=1) if len(runs) > 1 else (0, 0)
             cells.append(f"{100 * acc:.1f} +-{100 * acc_sd:.1f} / {loss:.3f} +-{loss_sd:.3f}")
-        print(f"{bucket:26s}" + "".join(f"{c:>28s}" for c in cells))
+        print(f"{bucket:36s}" + "".join(f"{c:>28s}" for c in cells))
 
 
 def main():

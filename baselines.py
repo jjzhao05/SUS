@@ -3,7 +3,7 @@
 Usage:
     python baselines.py                  # both views, prints val and test tables
     python baselines.py --view defenders
-    python baselines.py --without utility players buys   # the first version's inputs
+    python baselines.py --without utility players buys lulls focus   # the first version's inputs
 """
 
 import argparse
@@ -12,8 +12,8 @@ import json
 import lightgbm as lgb
 import numpy as np
 
-from dataset import MAPS, NEVER, SPLITS, buy_types, load, site_table
-from features import MAX_CASTS, NO_PLANT, PARTS, ROOT, SLOTS_PER_SIDE
+from dataset import MAPS, NEVER, SPLITS, buy_types, load, mid_round, site_table
+from features import FOCUS_WEIGHT, MAX_CASTS, NO_PLANT, PARTS, ROOT, SLOTS_PER_SIDE
 from metrics import evaluate, show
 
 OUT = ROOT / "data" / "models"
@@ -156,16 +156,24 @@ def features(d, view, rows, dist, known, prior, tend, parts=PARTS):
     if "buys" in parts:
         buy = buy_types(d)[rows]
         add("buy", buy if full else buy[:, 1])
+    if "lulls" in parts:
+        sites, exists = site_table()
+        m = d["round_map"][rows]
+        fight = np.linalg.norm(d["fight_xy"][:, None] - sites[m], axis=-1)
+        add("since_fight", d["since_fight"])
+        add("fight_dist", np.where(exists[m] & (d["since_fight"] < NEVER)[:, None], fight, FAR))
     return np.concatenate(cols, 1), names
 
 
-def train(x, names, y, split, seed=0):
+def train(x, names, y, split, mid, focus, seed=0):
+    """The number of trees is picked on the mid-round states of val, with or without focus."""
     params = dict(objective="multiclass", num_class=4, learning_rate=0.05, num_leaves=63, min_child_samples=400,
                   feature_fraction=0.5, bagging_fraction=0.5, bagging_freq=1, lambda_l2=5.0,
                   verbosity=-1, seed=seed)
     fit, val = split == 0, split == 1
-    data = lgb.Dataset(x[fit], y[fit], feature_name=names, categorical_feature=["map"])
-    return lgb.train(params, data, 600, valid_sets=[lgb.Dataset(x[val], y[val], reference=data)],
+    weight = np.where(mid, FOCUS_WEIGHT if focus else 1.0, 1.0)
+    data = lgb.Dataset(x[fit], y[fit], weight=weight[fit], feature_name=names, categorical_feature=["map"])
+    return lgb.train(params, data, 600, valid_sets=[lgb.Dataset(x[val & mid], y[val & mid], reference=data)],
                      callbacks=[lgb.early_stopping(30, verbose=False)])
 
 
@@ -175,7 +183,7 @@ def gbm(d, view, parts=PARTS, seed=0):
     prior = map_prior(d)
     dist, known = distances(d, view, rows)
     x, names = features(d, view, rows, dist, known, prior, tendency(d, prior), parts)
-    model = train(x, names, d["round_label"][rows], d["round_split"][rows], seed)
+    model = train(x, names, d["round_label"][rows], d["round_split"][rows], mid_round(d)[0], "focus" in parts, seed)
     return model, model.predict(x)
 
 
@@ -183,13 +191,15 @@ def scores(d, prob, rows, split):
     """metrics.evaluate over the states of one split."""
     on = d["round_split"][rows] == list(SPLITS).index(split)
     r = rows[on]
-    return evaluate(prob[on], d["time"][on], d["round_label"][r], d["round_plant_time"][r], d["round_map"][r])
+    mid, opens = mid_round(d)
+    return evaluate(prob[on], d["time"][on], d["round_label"][r], d["round_plant_time"][r], d["round_map"][r],
+                    mid[on], opens[on])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--view", choices=["full", "defenders"], nargs="+", default=["full", "defenders"])
-    parser.add_argument("--without", choices=["utility", "players", "buys"], nargs="+", default=[])
+    parser.add_argument("--without", choices=["utility", "players", "buys", "lulls", "focus"], nargs="+", default=[])
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
 

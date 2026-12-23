@@ -35,7 +35,15 @@ MAX_CASTS = 12  # a state shows the model this many of the latest casts
 #   utility  the latest ability casts     sites  one token per site, scored with shared weights
 #   players  the players' own history     buys   buy type of both teams
 #   paths    also learn which site each attacker is heading to (an extra target, not an input)
-PARTS = ["utility", "sites", "players", "buys", "paths"]
+#   lulls    how long ago and where the last fight was
+#   focus    mid-round states weigh more in training, see LULL_SECONDS
+PARTS = ["utility", "sites", "players", "buys", "paths", "lulls", "focus"]
+
+# Mid-round: the first kill has happened, both teams are alive, the spike is not down, and nobody
+# has traded damage for LULL_SECONDS. This is when the attackers regroup and pick a site. It only
+# looks back, so a live tool can tell that it is in one.
+LULL_SECONDS = 4.0
+FOCUS_WEIGHT = 3.0
 PATH_SECONDS = 10.0  # how far ahead an attacker's destination is read
 AT_SITE = 3000.0  # within this distance (cm) an attacker counts as at the site
 ELSEWHERE = 3  # destination class of an attacker at no site; 0, 1, 2 = A, B, C

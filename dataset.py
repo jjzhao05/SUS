@@ -16,8 +16,8 @@ Series are split by date: the model is trained on older matches and tested on th
 
 import numpy as np
 
-from features import (BUYS, ECO_BELOW, FULL_FROM, K, N_SLOTS, N_STEPS, NO_PLANT, PISTOL_ROUNDS, PROCESSED_DIR, ROOT,
-                      SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
+from features import (BUYS, ECO_BELOW, FULL_FROM, K, LULL_SECONDS, N_SLOTS, N_STEPS, NO_PLANT, PISTOL_ROUNDS,
+                      PROCESSED_DIR, ROOT, SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
 
 CACHE = ROOT / "data" / "states.npz"
 SPLITS = {"train": 0.75, "val": 0.10, "test": 0.15}  # shares of the series, oldest first
@@ -54,6 +54,16 @@ def round_states(z, r):
     seen_xy = np.where((last >= 0)[..., None], xy[last, np.arange(N_SLOTS)], 0)
     seen_time = np.where(last >= 0, times[last], -np.inf)
 
+    # The last trade of damage between the teams: when, and the point halfway between the two players.
+    fights = np.nonzero(fight)[0]
+    halfway = (xy[fights, actor[fights]] + xy[fights, target[fights]]) / 2
+    latest = np.searchsorted(times[fights], query, side="right") - 1
+    fought = latest >= 0
+    since_fight, fight_xy = np.full(len(query), NEVER), np.zeros((len(query), 2), np.float32)
+    since_fight[fought] = query[fought] - times[fights][latest[fought]]
+    fight_xy[fought] = halfway[latest[fought]]
+    killed = np.maximum.accumulate(fight & (kind == K["kill"]))
+
     casts = np.zeros((n, N_SLOTS), np.int16)
     cast = (kind == K["ability"]) & (actor >= 0)
     casts[np.nonzero(cast)[0], actor[cast]] = 1
@@ -81,6 +91,7 @@ def round_states(z, r):
         "time": query, "xy": xy[at], "health": z["step_health"][rows][at], "age": query - sampled[at],
         "seen_xy": seen_xy[at], "seen_age": np.minimum(query[:, None] - seen_time[at], NEVER),
         "casts": casts[at], "spike": spike[at], "spike_xy": spike_xy[at],
+        "since_fight": since_fight, "fight_xy": fight_xy, "killed": killed[at],
     }, table
 
 
@@ -139,6 +150,16 @@ def load(rebuild=False):
         build()
     with np.load(CACHE) as z:
         return {k: z[k] for k in z.files}
+
+
+def mid_round(d):
+    """[state] whether it is mid-round (see features.LULL_SECONDS), and whether it opens such a lull."""
+    alive = d["health"] > 0
+    both = alive[:, :SLOTS_PER_SIDE].any(1) & alive[:, SLOTS_PER_SIDE:].any(1)
+    mid = d["killed"] & both & (d["since_fight"] >= LULL_SECONDS)
+    before = np.concatenate([[False], mid[:-1]])
+    before[d["round_start"]] = False
+    return mid, mid & ~before
 
 
 def buy_types(d):

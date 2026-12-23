@@ -8,7 +8,8 @@ ability casts. Each block runs
     entity attention  all tokens of the same state
     feed-forward
 
-so one pass predicts at every state of the round. Instead of six paths, the output is
+so one pass predicts at every state of the round. The mid-round lulls after an engagement are
+what the model is for: they weigh more in training, and val loss on them picks the epoch. Instead of six paths, the output is
 P(A), P(B), P(C), P(no plant). The CS2 report found that ranking the options was the weak
 spot, so each site is an option with its own token, and one shared head scores them all:
 what the model learns about a site on Ascent also trains the sites of Haven and Lotus.
@@ -34,8 +35,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from baselines import A, OUT, cast_toward, map_prior, player_tendency, recent_casts, scores, tendency
-from dataset import MAPS, NEVER, buy_types, load, site_table
-from features import (AT_SITE, BUYS, ELSEWHERE, MAX_CASTS, N_SLOTS, N_STEPS, PARTS, PATH_SECONDS, SLOTS_PER_SIDE,
+from dataset import MAPS, NEVER, buy_types, load, mid_round, site_table
+from features import (AT_SITE, BUYS, ELSEWHERE, FOCUS_WEIGHT, MAX_CASTS, N_SLOTS, N_STEPS, PARTS, PATH_SECONDS, SLOTS_PER_SIDE,
                       STEP_SECONDS)
 from metrics import show
 
@@ -101,18 +102,25 @@ class States:
             buys = np.eye(len(BUYS))[buy_types(d)]
             buys[:, 0] *= full
         spike = (d["spike_xy"][:, None] - sites[m[rows]]) / UNIT * real[..., None] * full
+        # The last fight: how long ago (for the round and every site) and where, relative to the sites.
+        fought = (d["since_fight"] < NEVER) & ("lulls" in parts)
+        fight = (d["fight_xy"][:, None] - sites[m[rows]]) / UNIT * real[..., None] * fought[:, None, None]
+        since = np.stack([fought, np.minimum(d["since_fight"], 60) / 20 * fought, d["killed"] & fought], 1)
+        self.mid = torch.from_numpy(mid_round(d)[0])
         last = d["round_game_last"][:, None] == np.arange(4)
         self.game = self.flat(
             d["time"][:, None] / 50, d["age"][:, None] / 10, tend[rows], d["round_game_past"][rows] / 5, last[rows],
             d["round_score"][rows] / 12, np.minimum(d["round_number"][rows][:, None], 25) / 12,
-            spike.reshape(len(rows), 6), ((d["spike"] < 0) & full)[:, None], buys.reshape(R, -1)[rows])
+            spike.reshape(len(rows), 6), ((d["spike"] < 0) & full)[:, None], buys.reshape(R, -1)[rows],
+            fight.reshape(len(rows), 6), since)
 
         # Each site: its share of what the team and its players did before, and who is near it.
         close = np.stack([near[:, who].copy() * known[:, who, None] for who in (A, slice(SLOTS_PER_SIDE, None))], 1).sum(2)
         self.sites = self.flat(
             tend[rows, :N_SITES, None], habit[:, A, :N_SITES].mean(1)[rows][..., None],
             (d["round_game_past"][rows, :N_SITES] / 5)[..., None], last[rows, :N_SITES][..., None],
-            np.linalg.norm(spike, axis=-1)[..., None], close.transpose(0, 2, 1))
+            np.linalg.norm(spike, axis=-1)[..., None], close.transpose(0, 2, 1),
+            np.linalg.norm(fight, axis=-1)[..., None], np.repeat(since[:, None], N_SITES, 1))
 
         # Ability casts, one row per cast. The defenders hear an attacker's cast but don't place it.
         cm = np.repeat(m, d["round_casts"])
@@ -149,7 +157,8 @@ class States:
         states = self.start[idx][:, None] + np.minimum(np.arange(T), self.n[idx][:, None] - 1)
         out = {name: getattr(self, name)[states].float() for name in ("players", "game", "sites")}
         out |= {"mask": torch.from_numpy(mask), "agents": self.agents[idx], "maps": self.maps[idx],
-                "exists": self.exists[idx], "label": self.label[idx], "later": self.later[states]}
+                "exists": self.exists[idx], "label": self.label[idx], "later": self.later[states],
+                "weight": torch.where(self.mid[states] & ("focus" in self.parts), FOCUS_WEIGHT, 1.0)}
         if "utility" in self.parts:
             first = np.repeat(self.d["round_cast_start"][idx], T)
             cast, real = recent_casts(self.d, first, states.ravel())
@@ -262,7 +271,8 @@ def predict(model, s, rounds):
 def loss_fn(model, b):
     logits, paths = model(b)
     target = b["label"][:, None].expand(b["mask"].shape)
-    loss = F.cross_entropy(logits[b["mask"]], target[b["mask"]])
+    each, weight = F.cross_entropy(logits[b["mask"]], target[b["mask"]], reduction="none"), b["weight"][b["mask"]]
+    loss = (each * weight).sum() / weight.sum()
     if paths is not None:
         on = (b["later"] >= 0) & b["mask"][..., None]
         loss = loss + PATH_WEIGHT * F.cross_entropy(paths[on], b["later"][on])
@@ -296,7 +306,7 @@ def main():
     parser.add_argument("--name", help="file name under data/models, default transformer_<view>")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--epochs", type=int, default=10)
-    parser.add_argument("--patience", type=int, default=3, help="stop after this many epochs without a better val loss")
+    parser.add_argument("--patience", type=int, default=3, help="stop after this many epochs without a better mid-round val loss")
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--threads", type=int, help="CPU threads, default all")
@@ -338,8 +348,8 @@ def main():
             scaler.update()
             sched.step()
             losses.append(loss.item())
-        val_loss = scores(s.d, predict(model, s, val), s.rows, "val")["all states"][4]
-        print(f"epoch {epoch + 1}: train {np.mean(losses):.3f}, val {val_loss:.3f}, "
+        val_loss = scores(s.d, predict(model, s, val), s.rows, "val")["mid-round, all states"][4]
+        print(f"epoch {epoch + 1}: train {np.mean(losses):.3f}, mid-round val {val_loss:.3f}, "
               f"{time.perf_counter() - start:.0f}s", flush=True)
         since += 1
         if val_loss < best:

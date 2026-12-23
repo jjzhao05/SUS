@@ -5,6 +5,10 @@ Every model gives P(A), P(B), P(C), P(no plant) for every state. Two questions a
     which site   only rounds with a plant, probabilities rescaled to the sites alone
     all four     every round, "no plant" included
 
+The rows that matter most are the mid-round ones: the lull after an engagement, when the
+attackers pick a site (dataset.mid_round). "as a lull starts" takes one state per lull, so
+long lulls do not count more.
+
 The clock buckets take one state per round; "all states" weighs long rounds more.
 """
 
@@ -29,7 +33,7 @@ def calibration_error(prob, label, bins=10):
     return float(sum(abs(sure[group == g].sum() - right[group == g].sum()) for g in np.unique(group)) / len(label))
 
 
-def evaluate(prob, time, label, plant_time, maps):
+def evaluate(prob, time, label, plant_time, maps, mid, opens):
     """{bucket: (states, site accuracy, site log loss, four-way accuracy, four-way log loss,
     site calibration error)}.
 
@@ -49,7 +53,12 @@ def evaluate(prob, time, label, plant_time, maps):
         on = planted & (plant_time - time > lo) & (plant_time - time <= hi)
         rows[f"{lo}-{hi} s before the plant"] = (int(on.sum()), *score(sites[on], label[on]), None, None,
                                                  calibration_error(sites[on], label[on]))
-    for name, on in (("two-site maps", ~three), ("three-site maps", three), ("all states", np.ones(len(label), bool))):
+    left = np.where(planted, plant_time - time, np.inf)
+    groups = {"mid-round, as a lull starts": opens, "mid-round, all states": mid,
+              "mid-round, 10+ s before the plant": mid & planted & (left >= 10),
+              "mid-round, two-site maps": mid & ~three, "mid-round, three-site maps": mid & three,
+              "two-site maps": ~three, "three-site maps": three, "all states": np.ones(len(label), bool)}
+    for name, on in groups.items():
         rows[name] = (int(on.sum()), *score(sites[on & planted], label[on & planted]), *score(prob[on], label[on]),
                       calibration_error(sites[on & planted], label[on & planted]))
     return rows
@@ -65,5 +74,5 @@ def show(tables):
             cells = [tables[n][bucket] for n in names]
             if cells[0][i] is not None:
                 print(f"{bucket:36s}" + "".join(f"{100 * c[i]:>12.1f} / {c[i + 1]:.3f}" for c in cells))
-    print(f"{'site odds off by, points on average':36s}"
-          + "".join(f"{100 * tables[n]['all states'][5]:>20.1f}" for n in names))
+    print(f"{'mid-round odds off by, points':36s}"
+          + "".join(f"{100 * tables[n]['mid-round, all states'][5]:>20.1f}" for n in names))
