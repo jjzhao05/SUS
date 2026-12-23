@@ -105,6 +105,7 @@ def build():
                     "n": len(s["time"]), "casts": len(table["cast_time"]), "label": label, "map": MAPS.index(name), "split": split,
                     "series": str(z["series_id"]), "game": str(z["game_id"][r]), "event": str(z["event"]), "number": int(z["number"][r]),
                     "score": z["score"][r], "starts": z["starts"][r], "agents": z["agents"][r],
+                    "teams": z["teams"][r], "players": z["players"][r],
                     "plant_time": float(z["plant_time"][r]), "past": past.get((team, name), np.zeros(4)).copy(),
                     "player_past": np.array([past.get(("player", p, name), np.zeros(4)) for p in attackers]),
                     "game_past": so_far[0].copy(), "game_last": so_far[1],
