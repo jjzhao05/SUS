@@ -4,15 +4,14 @@ import json
 import lightgbm as lgb
 import numpy as np
 
-from dataset import MAPS, NEVER, SPLITS, buy_types, load, mid_round, site_table
+from dataset import A, D, FAR, MAPS, NEVER, SPLITS, buy_types, load, mid_round, site_table
 from features import FOCUS_WEIGHT, MAX_CASTS, NO_PLANT, PARTS, ROOT, SLOTS_PER_SIDE
+from history import economy, past_rounds
 from metrics import evaluate, show
 
 OUT = ROOT / "data" / "models"
-A, D = slice(0, SLOTS_PER_SIDE), slice(SLOTS_PER_SIDE, None)
 PRIOR_ROUNDS = 10
 CAST_SECONDS = 15.0
-FAR = 30000.0
 
 
 def map_prior(d):
@@ -144,6 +143,13 @@ def features(d, view, rows, dist, known, prior, tend, parts=PARTS):
         fight = np.linalg.norm(d["fight_xy"][:, None] - sites[m], axis=-1)
         add("since_fight", d["since_fight"])
         add("fight_dist", np.where(exists[m] & (d["since_fight"] < NEVER)[:, None], fight, FAR))
+    if "history" in parts:
+        general, where, there = past_rounds(d, view)
+        past = np.concatenate([general, where.reshape(*general.shape[:2], -1)], 2)
+        add("past", past[:, :2].reshape(len(past), -1)[rows])
+        add("past_mean", (past.sum(1) / np.maximum(there.sum(1), 1)[:, None])[rows])
+    if "economy" in parts:
+        add("economy", economy(d, view)[rows])
     return np.concatenate(cols, 1), names
 
 
@@ -178,7 +184,7 @@ def scores(d, prob, rows, split):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--view", choices=["full", "defenders"], nargs="+", default=["full", "defenders"])
-    parser.add_argument("--without", choices=["utility", "players", "buys", "lulls", "focus"], nargs="+", default=[])
+    parser.add_argument("--without", choices=[p for p in PARTS if p not in ("sites", "paths")], nargs="+", default=[])
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
 

@@ -3,35 +3,14 @@ import json
 import lightgbm as lgb
 import numpy as np
 
-from baselines import A, D, FAR, OUT
-from dataset import MAPS, NEVER, buy_types, load, mid_round, site_table
-from features import COMMIT_DISTANCE, FOCUS_WEIGHT, SLOTS_PER_SIDE
+from baselines import OUT
+from dataset import A, D, FAR, MAPS, N_SITES, NEVER, at_site, buy_types, load, mid_round, setups, site_table
+from features import FOCUS_WEIGHT, MOST, SLOTS_PER_SIDE
+from history import economy, past_rounds
 
-MOST = 3
 STACK_FROM = 2
-N_SITES = 3
-LABEL_SECONDS = 2.0
 SEEN_SECONDS = 15.0
 HISTORY = 5
-
-
-def at_site(d, xy, there, rows):
-    sites, exists = site_table()
-    m = d["round_map"][rows]
-    dist = np.linalg.norm(xy[:, :, None] - sites[m][:, None], axis=-1)
-    dist = np.where(there[..., None] & exists[m][:, None], dist, FAR).astype(np.float32)
-    return dist, (dist < COMMIT_DISTANCE) & (dist.argmin(2)[..., None] == np.arange(N_SITES))
-
-
-def setups(d, rows):
-    time, sampled = d["time"], d["time"] - d["age"]
-    after = np.minimum(np.arange(len(rows)) + 1, len(rows) - 1)
-    has_next = (rows[after] == rows) & (sampled[after] > time)
-    wait = np.where(has_next, sampled[after] - time, np.inf)
-    share = np.where(has_next, d["age"] / np.maximum(sampled[after] - sampled, 1e-6), 0)[:, None, None]
-    xy = d["xy"][:, D] * (1 - share) + d["xy"][after][:, D] * share
-    near = at_site(d, xy, d["health"][:, D] > 0, rows)[1]
-    return near, np.minimum(d["age"], wait) <= LABEL_SECONDS
 
 
 def habits(d, rows, near, use):
@@ -183,6 +162,12 @@ def features(d, rows, usual, needed, team, player, dist, near):
     add("att_dist", ranked.transpose(0, 2, 1), True)
     add("seen_dist", np.sort(np.where(alive[:, D, None] & met[..., None], dist, FAR), 1).transpose(0, 2, 1), True)
     add("spike_dist", to_site(d["spike_xy"], np.ones(len(rows), bool)), True)
+    general, where, there = past_rounds(d, "attackers")
+    add("past", general[:, :2].reshape(len(general), -1)[rows])
+    add("past_mean", (general.sum(1) / np.maximum(there.sum(1), 1)[:, None])[rows])
+    add("economy", economy(d, "attackers")[rows])
+    by_site = where.transpose(0, 2, 1, 3)
+    add("past_site", np.concatenate([by_site[:, :, :2].reshape(len(general), N_SITES, -1), by_site.sum(2)], 2)[rows], True)
     add("site", np.repeat(np.arange(N_SITES)[None], len(rows), 0), True)
     return np.concatenate(state, 1), np.concatenate(site, 2), names[0] + names[1]
 
@@ -285,6 +270,7 @@ def main():
         model.save_model(OUT / f"{name}.txt")
         gain = sorted(zip(model.feature_importance("gain"), model.feature_name()), reverse=True)[:12]
         print(f"{name}: {model.best_iteration} trees, top features {[n for _, n in gain]}", flush=True)
+    np.savez_compressed(OUT / "stacks_probs.npz", counts=odds["model"].astype(np.float32), stacks=calls["model"].astype(np.float32))
     print(f"mid-round moments with a trusted setup: {known[mid].mean():.0%}")
     report(d, rows, t, odds, calls, OUT / "stacks.json")
 
