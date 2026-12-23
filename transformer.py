@@ -344,13 +344,18 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--threads", type=int, help="CPU threads, default all")
     parser.add_argument("--test", action="store_true", help="a few batches of the longest rounds, to check that it runs")
+    parser.add_argument("--cpu", action="store_true", help="run without a graphics card")
     parser.add_argument("--fresh", action="store_true", help="start over instead of continuing an unfinished run")
     args = parser.parse_args()
     if args.threads:
         torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    if not args.cpu and not torch.cuda.is_available():
+        parser.error(f"no CUDA graphics card found by PyTorch {torch.__version__} (built for CUDA {torch.version.cuda}), "
+                     "fix the install or driver, or add --cpu to run on the CPU")
+    device = "cpu" if args.cpu else "cuda"
+    print(f"running on {'the CPU' if args.cpu else torch.cuda.get_device_name()}", flush=True)
     amp = torch.autocast(device, dtype=torch.float16, enabled=device == "cuda")
     parts = [p for p in PARTS if p not in args.without]
     path = OUT / f"{args.name or f'{args.model}_{args.view}'}{'_test' * args.test}.pt"
