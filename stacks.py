@@ -7,7 +7,8 @@ from baselines import A, D, FAR, OUT
 from dataset import MAPS, NEVER, buy_types, load, mid_round, site_table
 from features import COMMIT_DISTANCE, FOCUS_WEIGHT, SLOTS_PER_SIDE
 
-STACK = 3
+MOST = 3
+STACK_FROM = 2
 N_SITES = 3
 LABEL_SECONDS = 2.0
 SEEN_SECONDS = 15.0
@@ -82,19 +83,43 @@ def count_odds(p):
     for i in range(p.shape[1]):
         q = p[:, i, :, None]
         odds = odds * (1 - q) + np.concatenate([np.zeros_like(q), odds[..., :-1]], -1) * q
-    return np.concatenate([odds[..., :STACK], odds[..., STACK:].sum(-1, keepdims=True)], -1)
+    return np.concatenate([odds[..., :MOST], odds[..., MOST:].sum(-1, keepdims=True)], -1)
+
+
+def usual_setup(d, rows, counts, use):
+    exists = site_table()[1]
+    m, alive = d["round_map"][rows], (d["health"][:, D] > 0).sum(1)
+    on = use & (d["round_split"][rows] == 0)
+    total, n = np.zeros((len(MAPS), SLOTS_PER_SIDE + 1, N_SITES)), np.zeros((len(MAPS), SLOTS_PER_SIDE + 1, 1))
+    np.add.at(total, (m[on], alive[on]), counts[on])
+    np.add.at(n, (m[on], alive[on]), 1)
+    for i in np.nonzero(n.sum((1, 2)) == 0)[0]:
+        alike = exists.sum(1) == exists[i].sum()
+        total[i], n[i] = total[alike].sum(0), n[alike].sum(0)
+    return (total / np.maximum(n, 1))[m, alive]
+
+
+def find_stacks(counts, usual, real):
+    needed = np.maximum(STACK_FROM, np.ceil(usual + 1))
+    short = (counts < usual) & real
+    elsewhere = (short[:, None] & ~np.eye(N_SITES, dtype=bool)).any(2)
+    return needed, (counts >= needed) & elsewhere & real
+
+
+def stack_odds(odds, needed):
+    return (odds * (np.arange(MOST + 1) >= needed[..., None])).sum(-1)
 
 
 def usual_odds(d, rows, counts, use):
     m, alive = d["round_map"][rows], (d["health"][:, D] > 0).sum(1)
-    table = np.full((len(MAPS), SLOTS_PER_SIDE + 1, N_SITES, STACK + 1), 0.1)
+    table = np.full((len(MAPS), SLOTS_PER_SIDE + 1, N_SITES, MOST + 1), 0.1)
     on = use & (d["round_split"][rows] == 0)
     for s in range(N_SITES):
         np.add.at(table, (m[on], alive[on], s, counts[on, s]), 1)
     return (table / table.sum(-1, keepdims=True))[m, alive]
 
 
-def features(d, rows, usual, team, player, dist, near):
+def features(d, rows, usual, needed, team, player, dist, near):
     sites, exists = site_table()
     m = d["round_map"][rows]
     index, first = np.arange(len(rows)), d["round_start"][rows]
@@ -146,7 +171,8 @@ def features(d, rows, usual, team, player, dist, near):
     versus("seen_ever", living.sum(1))
     versus("died", dead.sum(1))
     versus("last_seen", -np.where(living, age[..., None], NEVER).min(1))
-    versus("usual", usual[..., 1:] @ np.arange(1, STACK + 1))
+    versus("usual", usual[..., 1:] @ np.arange(1, MOST + 1))
+    add("needed", needed, True)
     versus("team", team[rows] * alive[:, D].sum(1)[:, None])
     versus("players", (player[rows] * alive[:, D, None]).sum(1))
     versus("players_unseen", (player[rows] * unseen[..., None]).sum(1))
@@ -161,9 +187,10 @@ def features(d, rows, usual, team, player, dist, near):
     return np.concatenate(state, 1), np.concatenate(site, 2), names[0] + names[1]
 
 
-def train(x, y, names, split, mid, seed=0):
-    params = dict(objective="multiclass", num_class=STACK + 1, learning_rate=0.05, num_leaves=63, min_child_samples=400,
-                  feature_fraction=0.5, bagging_fraction=0.5, bagging_freq=1, lambda_l2=5.0, verbosity=-1, seed=seed)
+def train(x, y, names, split, mid, classes, seed=0):
+    params = dict(learning_rate=0.05, num_leaves=63, min_child_samples=400, feature_fraction=0.5, bagging_fraction=0.5,
+                  bagging_freq=1, lambda_l2=5.0, verbosity=-1, seed=seed)
+    params |= dict(objective="multiclass", num_class=classes) if classes > 2 else dict(objective="binary")
     fit, val = split == 0, (split == 1) & mid
     data = lgb.Dataset(x[fit], y[fit], weight=np.where(mid[fit], FOCUS_WEIGHT, 1.0), feature_name=names,
                        categorical_feature=["map", "site"])
@@ -177,16 +204,14 @@ def ranking(score, truth):
     return float((np.cumsum(hits) / np.arange(1, len(hits) + 1))[hits].mean())
 
 
-def evaluate(odds, counts, real, on):
-    odds, counts, real = odds[on], counts[on], real[on]
+def evaluate(odds, call, counts, stacked, real, on):
+    odds, call, counts, stacked, real = odds[on], np.where(real, call, 0)[on], counts[on], stacked[on], real[on]
     p, y = odds[real], counts[real]
-    expected = np.where(real, odds @ np.arange(STACK + 1), np.inf)
+    expected = np.where(real, odds @ np.arange(MOST + 1), np.inf)
     truth = np.where(real, counts, 99)
     fewest = truth == truth.min(1, keepdims=True)
     differ = ~(fewest | ~real).all(1)
     pick = expected.argmin(1)
-    stacked = (counts == STACK) & real
-    call = np.where(real, odds[..., STACK], 0)
     best, sure = call.argmax(1), call.max(1) >= 0.5
     right = stacked[np.arange(len(best)), best]
     return {
@@ -211,7 +236,9 @@ def main():
     real = site_table()[1][m]
     mid, opens, quiet = mid_round(d)
     truth, known = setups(d, rows)
-    counts = np.minimum(truth.sum(1), STACK)
+    counts = truth.sum(1)
+    needed, stacked = find_stacks(counts, usual_setup(d, rows, counts, known & mid), real)
+    counts = np.minimum(counts, MOST)
     team, player = habits(d, rows, truth, known & mid)
 
     alive = d["health"][:, D] > 0
@@ -221,16 +248,18 @@ def main():
     placed = np.where(recent, np.where(near, 0.9, 0.05), player[rows])
     odds = {"usual setup": usual, "player habits": count_odds(player[rows] * alive[..., None]),
             "last seen": count_odds(placed * alive[..., None])}
+    calls = {name: stack_odds(o, needed) for name, o in odds.items()}
 
-    state, site, names = features(d, rows, usual, team, player, dist, near)
+    state, site, names = features(d, rows, usual, needed, team, player, dist, near)
     i, s = np.nonzero(real & known[:, None])
     x = np.concatenate([state[i], site[i, s]], 1)
-    model = train(x, counts[i, s], names, split[i], mid[i])
-    odds["model"] = np.zeros_like(usual)
-    odds["model"][i, s] = model.predict(x)
-    model.save_model(OUT / "stacks.txt")
-    gain = sorted(zip(model.feature_importance("gain"), model.feature_name()), reverse=True)[:12]
-    print(f"{model.best_iteration} trees, top features {[n for _, n in gain]}", flush=True)
+    odds["model"], calls["model"] = np.zeros_like(usual), np.zeros(real.shape)
+    for name, y, out, classes in (("setups", counts, odds["model"], MOST + 1), ("stacks", stacked, calls["model"], 2)):
+        model = train(x, y[i, s], names, split[i], mid[i], classes)
+        out[i, s] = model.predict(x)
+        model.save_model(OUT / f"{name}.txt")
+        gain = sorted(zip(model.feature_importance("gain"), model.feature_name()), reverse=True)[:12]
+        print(f"{name}: {model.best_iteration} trees, top features {[n for _, n in gain]}", flush=True)
     print(f"mid-round moments with a trusted setup: {known[mid].mean():.0%}")
 
     three = real.all(1)
@@ -241,7 +270,7 @@ def main():
     for n, name in ((1, "val"), (2, "test")):
         results[name] = {}
         for group, on in groups.items():
-            table = {k: evaluate(o, counts, real, on & known & (split == n)) for k, o in odds.items()}
+            table = {k: evaluate(o, calls[k], counts, stacked, real, on & known & (split == n)) for k, o in odds.items()}
             results[name][group] = table
             print(f"\n{name}, {group:32s}" + "".join(f"{k:>16s}" for k in table))
             for row in table["model"]:
