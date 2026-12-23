@@ -43,7 +43,7 @@ def past_rounds(d, view):
     teams, number, label = d["round_teams"], d["round_number"], d["round_label"]
     loadout = d["round_starts"][:, :, 0].reshape(R, 2, SLOTS_PER_SIDE).mean(2) / 5000
     left = d["round_left"].reshape(R, 2, SLOTS_PER_SIDE).sum(2) / SLOTS_PER_SIDE
-    planted = label != NO_PLANT
+    planted = d["round_plant"] != NO_PLANT
     general, where = np.zeros((R, PAST_ROUNDS, 19), np.float32), np.zeros((R, PAST_ROUNDS, N_SITES, 4), np.float32)
     there = np.zeros((R, PAST_ROUNDS), bool)
     for game in games(d):
@@ -81,7 +81,7 @@ def economy(d, view):
             credits, kept = np.full(2, OVERTIME_CREDITS if number[r] > 2 * HALF_ROUNDS else START_CREDITS, float), np.zeros(2)
             spent = np.zeros(2)
             if not opens:
-                planted, how = d["round_label"][q] != NO_PLANT, d["round_win_type"][q]
+                planted, how = d["round_plant"][q] != NO_PLANT, d["round_win_type"][q]
                 for side, team in enumerate(teams):
                     won = d["round_attack_won"][q] == (side == 0)
                     streak[team] = 0 if won else streak[team] + 1

@@ -25,6 +25,7 @@ MAX_CASTS = 12
 PARTS = ["utility", "sites", "players", "buys", "paths", "lulls", "focus", "history", "economy"]
 
 COMMIT_DISTANCE = 2500.0
+SET_DISTANCE, SET_MARGIN, SET_STEPS = 4000.0, 1000.0, 3
 QUIET_SECONDS = 3.0
 FOCUS_WEIGHT = 3.0
 PATH_SECONDS = 10.0
@@ -33,7 +34,9 @@ ELSEWHERE = 3
 
 NO_PLANT = 3
 MOST = 3
-CLASSES = ["A", "B", "C", "no plant"]
+NOWHERE = 3
+CLASSES = ["A", "B", "C", "nowhere"]
+AHEAD_SECONDS = 10.0
 
 WIN_TYPES = ["opponentEliminated", "bombExploded", "bombDefused", "timeExpired"]
 PAST_ROUNDS = 5
