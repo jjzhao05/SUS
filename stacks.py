@@ -1,3 +1,4 @@
+import argparse
 import json
 
 import lightgbm as lgb
@@ -5,8 +6,9 @@ import numpy as np
 
 from baselines import OUT
 from dataset import A, D, FAR, MAPS, N_SITES, NEVER, at_site, buy_types, load, mid_round, setups, site_table
-from features import FOCUS_WEIGHT, MOST, SLOTS_PER_SIDE
+from features import FOCUS_WEIGHT, MOST, PARTS, SLOTS_PER_SIDE
 from history import economy, past_rounds
+from landings import smokes
 
 STACK_FROM = 2
 SEEN_SECONDS = 15.0
@@ -98,7 +100,7 @@ def usual_odds(d, rows, counts, use):
     return (table / table.sum(-1, keepdims=True))[m, alive]
 
 
-def features(d, rows, usual, needed, team, player, dist, near):
+def features(d, rows, usual, needed, team, player, dist, near, parts=PARTS):
     sites, exists = site_table()
     m = d["round_map"][rows]
     index, first = np.arange(len(rows)), d["round_start"][rows]
@@ -168,6 +170,8 @@ def features(d, rows, usual, needed, team, player, dist, near):
     add("economy", economy(d, "attackers")[rows])
     by_site = where.transpose(0, 2, 1, 3)
     add("past_site", np.concatenate([by_site[:, :, :2].reshape(len(general), N_SITES, -1), by_site.sum(2)], 2)[rows], True)
+    if "visible" in parts:
+        add("def_smokes", smokes(d, rows, D), True)
     add("site", np.repeat(np.arange(N_SITES)[None], len(rows), 0), True)
     return np.concatenate(state, 1), np.concatenate(site, 2), names[0] + names[1]
 
@@ -246,6 +250,9 @@ def report(d, rows, t, odds, calls, path):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--without", choices=["visible"], nargs="+", default=[])
+    args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     d = load()
     rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
@@ -260,7 +267,8 @@ def main():
             "last seen": count_odds(placed * alive[..., None])}
     calls = {name: stack_odds(o, t["needed"]) for name, o in odds.items()}
 
-    state, site, names = features(d, rows, t["usual"], t["needed"], t["team"], player, t["dist"], near)
+    state, site, names = features(d, rows, t["usual"], t["needed"], t["team"], player, t["dist"], near,
+                                  [p for p in PARTS if p not in args.without])
     i, s = np.nonzero(t["real"] & known[:, None])
     x = np.concatenate([state[i], site[i, s]], 1)
     odds["model"], calls["model"] = np.zeros_like(t["usual"]), np.zeros(t["real"].shape)

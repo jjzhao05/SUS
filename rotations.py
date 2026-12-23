@@ -5,7 +5,7 @@ import numpy as np
 
 from baselines import OUT, inputs
 from dataset import A, D, FAR, MAPS, N_SITES, load, mid_round, rotations, site_table
-from features import CLASSES
+from features import CLASSES, PARTS
 from stacks import features, ranking, setup_table, train
 
 FIGHT_SECONDS = 10.0
@@ -65,8 +65,10 @@ def rotation_report(d, rows, view, odds):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--view", choices=list(MOVERS), nargs="+", default=list(MOVERS))
+    parser.add_argument("--without", choices=["visible"], nargs="+", default=[])
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    parts = [p for p in PARTS if p not in args.without]
     d = load()
     rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
     split, mid, results = d["round_split"][rows], mid_round(d)[0], {}
@@ -75,14 +77,14 @@ def main():
         odds = np.zeros(moves.shape, np.float32)
         if view == "attackers":
             t = setup_table(d, rows)
-            state, site, names = features(d, rows, t["usual"], t["needed"], t["team"], t["player"], t["dist"], t["near"])
+            state, site, names = features(d, rows, t["usual"], t["needed"], t["team"], t["player"], t["dist"], t["near"], parts)
             i, s = np.nonzero(sure)
             x = np.concatenate([state[i], site[i, s]], 1)
             model = train(x, moves[i, s], names, split[i], mid[i], 2)
             model.save_model(OUT / "rotations_attackers.txt")
             odds[i, s] = model.predict(x)
         else:
-            x, names = inputs(d, view)
+            x, names = inputs(d, view, parts)
             for s in range(N_SITES):
                 on = sure[:, s]
                 model = train(x[on], moves[on, s], names, split[on], mid[on], 2)

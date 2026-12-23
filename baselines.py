@@ -8,6 +8,7 @@ from dataset import (A, D, FAR, MAPS, N_SITES, NEVER, SPLITS, arrivals, at_site,
                      site_table)
 from features import CLASSES, FOCUS_WEIGHT, MAX_CASTS, MOST, NOWHERE, PARTS, ROOT, SLOTS_PER_SIDE
 from history import economy, past_rounds
+from landings import smokes
 from metrics import evaluate, evaluate_counts, show, show_counts
 
 OUT = ROOT / "data" / "models"
@@ -133,6 +134,8 @@ def features(d, view, rows, dist, known, prior, tend, parts=PARTS):
         add("def_toward", (toward & (real & ~attack)[..., None]).sum(1))
         if full:
             add("att_toward", (toward & (real & attack)[..., None]).sum(1))
+        elif "visible" in parts:
+            add("att_smokes", smokes(d, rows, A))
     if "players" in parts:
         add("player_tendency", player_tendency(d, prior).mean(1)[rows])
     if "buys" in parts:
