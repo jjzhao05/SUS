@@ -20,7 +20,7 @@ import numpy as np
 import orjson
 import zstandard
 
-from features import CAST_FEATURES, DATA_DIR, K, N_SLOTS, PROCESSED_DIR, START_FEATURES
+from features import CAST_FEATURES, DATA_DIR, K, N_SLOTS, OFF_MAP, PROCESSED_DIR, START_FEATURES
 
 KIND_OF = {
     "player-used-ability": "ability",
@@ -54,10 +54,14 @@ def load_casts(series_id):
             state = cast["interpolated"]
             if cast["quality"] == "gap_exceeded":
                 state = min((cast["frame_before"], cast["frame_after"]), key=lambda s: abs(s["offset_ms"]))
-            if cast["in_grid"] and state:
+            if cast["in_grid"] and state and on_map(state["position"]):
                 xy, aim = state["position"], state["view"]
                 casts[cast["grid_event_id"]] = (xy["x"], xy["y"], aim["x"], aim["y"])
     return casts
+
+
+def on_map(xy):
+    return abs(xy["x"]) < OFF_MAP and abs(xy["y"]) < OFF_MAP
 
 
 class Round:
@@ -91,12 +95,13 @@ class Round:
     def update(self, event, game):
         for team in (game or {}).get("teams", []):
             for p in team.get("players", []):
-                if p.get("position") and p["id"] in self.slot:
+                if p.get("position") and p["id"] in self.slot and on_map(p["position"]):
                     self.xy[self.slot[p["id"]]] = p["position"]["x"], p["position"]["y"]
         for end in (event["actor"], event["target"]):
             state = ((end.get("state") or {}).get("game") or {}) if end["type"] == "player" else {}
             if "currentHealth" in state and end["id"] in self.slot:
-                self.health[self.slot[end["id"]]] = state["currentHealth"] if state.get("alive", True) else 0
+                # The feed misses healing, so the living can seem to have no health left.
+                self.health[self.slot[end["id"]]] = max(state["currentHealth"], 1) if state.get("alive", True) else 0
 
     def add(self, when, kind, actor, target, name, cast=NO_CAST):
         self.steps.append(((when - self.start).total_seconds(), K[kind], actor, target, name,

@@ -13,6 +13,7 @@ PROCESSED_DIR = ROOT / "data" / "processed"  # built from the GRID data, so giti
 
 N_SLOTS = 10  # slots 0-4 attack this round, 5-9 defend
 SLOTS_PER_SIDE = 5
+OFF_MAP = 30000.0  # Iso's ultimate moves two players about 50000 cm away; no map reaches 20000
 ROUND_SECONDS = 100.0  # round clock, the spike has to be down before it runs out
 
 # Event types kept as steps; anything else in the live round carries no new information.
