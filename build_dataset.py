@@ -8,7 +8,7 @@ import numpy as np
 import orjson
 import zstandard
 
-from features import CAST_FEATURES, DATA_DIR, K, N_SLOTS, OFF_MAP, PROCESSED_DIR, START_FEATURES
+from features import CAST_FEATURES, DATA_DIR, K, N_SLOTS, OFF_MAP, PROCESSED_DIR, START_FEATURES, WIN_TYPES
 
 KIND_OF = {
     "player-used-ability": "ability",
@@ -72,6 +72,7 @@ class Round:
         self.xy = np.full((len(players), 2), np.nan, np.float32)
         self.steps = []
         self.plant_time, self.plant_xy, self.planter, self.winner = np.nan, (np.nan, np.nan), -1, ""
+        self.win_type, self.left = -1, np.zeros(len(players), bool)
 
     def update(self, event, game):
         for team in (game or {}).get("teams", []):
@@ -134,7 +135,9 @@ def parse(path, casts=None):
                     live.update(event, current_game(event))
                     a, b = live.slot.get(actor["id"], -1), live.slot.get(target["id"], -1)
                     if kind == "team-won-round":
-                        live.winner = actor["id"]
+                        live.winner, live.left = actor["id"], live.health > 0
+                        how = (actor["stateDelta"].get("round") or {}).get("winType")
+                        live.win_type = WIN_TYPES.index(how) if how in WIN_TYPES else -1
                         live = None
                     elif not np.isnan(live.plant_time):
                         pass
@@ -170,6 +173,7 @@ def build(series_id, scheduled, event_name):
         plant_time=np.array([r.plant_time for r in rounds], np.float32),
         plant_xy=np.array([r.plant_xy for r in rounds], np.float32),
         attack_won=np.array([r.winner == r.teams[0] for r in rounds]),
+        win_type=np.array([r.win_type for r in rounds], np.int8), left=np.array([r.left for r in rounds]),
         step_time=np.array([s[0] for s in steps], np.float32), step_kind=np.array([s[1] for s in steps], np.int8),
         step_actor=np.array([s[2] for s in steps], np.int8), step_target=np.array([s[3] for s in steps], np.int8),
         step_name=np.array([s[4] for s in steps]), step_spike=np.array([s[5] for s in steps], np.int8),

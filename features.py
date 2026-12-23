@@ -22,7 +22,7 @@ PISTOL_ROUNDS = (1, 13)
 CAST_FEATURES = ["x", "y", "aim_x", "aim_y"]
 MAX_CASTS = 12
 
-PARTS = ["utility", "sites", "players", "buys", "paths", "lulls", "focus"]
+PARTS = ["utility", "sites", "players", "buys", "paths", "lulls", "focus", "history", "economy"]
 
 COMMIT_DISTANCE = 2500.0
 QUIET_SECONDS = 3.0
@@ -32,7 +32,12 @@ AT_SITE = 3000.0
 ELSEWHERE = 3
 
 NO_PLANT = 3
+MOST = 3
 CLASSES = ["A", "B", "C", "no plant"]
+
+WIN_TYPES = ["opponentEliminated", "bombExploded", "bombDefused", "timeExpired"]
+PAST_ROUNDS = 5
+HALF_ROUNDS = 12
 
 SITE_XY = {
     "abyss": [(4300, -200), (-4425, -1175)],
