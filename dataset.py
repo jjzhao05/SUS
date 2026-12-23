@@ -1,12 +1,16 @@
 import numpy as np
 
-from features import (BUYS, COMMIT_DISTANCE, ECO_BELOW, FULL_FROM, K, N_SLOTS, N_STEPS, NO_PLANT, PISTOL_ROUNDS,
+from features import (AT_SITE, BUYS, COMMIT_DISTANCE, ECO_BELOW, FULL_FROM, K, N_SLOTS, N_STEPS, NO_PLANT, PISTOL_ROUNDS,
                       PROCESSED_DIR, QUIET_SECONDS, ROOT, SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
 
 CACHE = ROOT / "data" / "states.npz"
 SPLITS = {"train": 0.75, "val": 0.10, "test": 0.15}
 MAPS = sorted(SITE_XY)
 NEVER = 200.0
+FAR = 30000.0
+N_SITES = 3
+LABEL_SECONDS = 2.0
+A, D = slice(0, SLOTS_PER_SIDE), slice(SLOTS_PER_SIDE, None)
 
 
 def round_states(z, r):
@@ -74,6 +78,18 @@ def round_states(z, r):
     }, table
 
 
+def first_kill(z, r):
+    rows = slice(z["start"][r], z["start"][r] + z["n_steps"][r])
+    actor, target = z["step_actor"][rows], z["step_target"][rows]
+    kills = (z["step_kind"][rows] == K["kill"]) & (actor >= 0) & (target >= 0)
+    kills &= (actor < SLOTS_PER_SIDE) != (target < SLOTS_PER_SIDE)
+    if not kills.any():
+        return 0, NO_PLANT
+    i = kills.argmax()
+    gap = np.linalg.norm(np.array(SITE_XY[str(z["map"][r])]) - z["step_xy"][rows][i, target[i]], axis=1)
+    return 1 if actor[i] < SLOTS_PER_SIDE else -1, int(gap.argmin()) if gap.min() < AT_SITE else NO_PLANT
+
+
 def build():
     files = [np.load(path) for path in PROCESSED_DIR.glob("*.npz")]
     files.sort(key=lambda z: (str(z["scheduled"]), str(z["series_id"])))
@@ -106,6 +122,8 @@ def build():
                     "series": str(z["series_id"]), "game": str(z["game_id"][r]), "event": str(z["event"]), "number": int(z["number"][r]),
                     "score": z["score"][r], "starts": z["starts"][r], "agents": z["agents"][r],
                     "teams": z["teams"][r], "players": z["players"][r],
+                    "attack_won": z["attack_won"][r], "win_type": z["win_type"][r], "left": z["left"][r],
+                    "first_kill": first_kill(z, r),
                     "plant_time": float(z["plant_time"][r]), "past": past.get((team, name), np.zeros(4)).copy(),
                     "player_past": np.array([past.get(("player", p, name), np.zeros(4)) for p in attackers]),
                     "game_past": so_far[0].copy(), "game_last": so_far[1],
@@ -160,6 +178,25 @@ def site_table():
         n = len(SITE_XY[name])
         xy[m, :n], exists[m, :n] = SITE_XY[name], True
     return xy, exists
+
+
+def at_site(d, xy, there, rows):
+    sites, exists = site_table()
+    m = d["round_map"][rows]
+    dist = np.linalg.norm(xy[:, :, None] - sites[m][:, None], axis=-1)
+    dist = np.where(there[..., None] & exists[m][:, None], dist, FAR).astype(np.float32)
+    return dist, (dist < COMMIT_DISTANCE) & (dist.argmin(2)[..., None] == np.arange(N_SITES))
+
+
+def setups(d, rows):
+    time, sampled = d["time"], d["time"] - d["age"]
+    after = np.minimum(np.arange(len(rows)) + 1, len(rows) - 1)
+    has_next = (rows[after] == rows) & (sampled[after] > time)
+    wait = np.where(has_next, sampled[after] - time, np.inf)
+    share = np.where(has_next, d["age"] / np.maximum(sampled[after] - sampled, 1e-6), 0)[:, None, None]
+    xy = d["xy"][:, D] * (1 - share) + d["xy"][after][:, D] * share
+    near = at_site(d, xy, d["health"][:, D] > 0, rows)[1]
+    return near, np.minimum(d["age"], wait) <= LABEL_SECONDS
 
 
 if __name__ == "__main__":
