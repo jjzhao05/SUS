@@ -3,7 +3,7 @@ import csv
 import numpy as np
 
 from baselines import OUT, cast_toward, map_prior, nearest_site, distances, recent_casts
-from dataset import A, D, FAR, MAPS, N_SITES, NEVER, load, mid_round, site_table
+from dataset import A, D, FAR, MAPS, N_SITES, load, mid_round, site_table
 from features import DATA_DIR, NO_PLANT, STEP_SECONDS
 from stacks import setup_table
 
@@ -138,7 +138,6 @@ def show_stacks(d, rows, mid, setup, call, won):
 
 def show_model(d, rows, probs, switched, stayed, left_at, label):
     left = d["round_plant_time"][rows] - d["time"]
-    index = np.arange(len(rows))
     print(f"\n{'test, right site':34s}" + "".join(f"{k:>18s}" for k in probs))
     for title, which in (("switched", switched), ("stayed", stayed)):
         for lo in (30, 20, 15, 10, 6, 2):
