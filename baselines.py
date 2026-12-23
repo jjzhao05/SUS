@@ -226,7 +226,7 @@ def count_scores(d, odds, rows, split):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--view", choices=["full", "defenders"], nargs="+", default=["full", "defenders"])
-    parser.add_argument("--without", choices=[p for p in PARTS if p not in ("sites", "paths")], nargs="+", default=[])
+    parser.add_argument("--without", choices=[p for p in PARTS if p not in ("sites", "paths", "hiding")], nargs="+", default=[])
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
 

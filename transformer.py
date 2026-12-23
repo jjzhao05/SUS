@@ -11,10 +11,11 @@ import torch.nn.functional as F
 
 from baselines import OUT, cast_toward, count_scores, map_prior, player_tendency, recent_casts, scores, tendency
 from dataset import A, D, MAPS, N_SITES, NEVER, arrivals, buy_types, load, mid_round, rotations, site_table
-from features import (AT_SITE, BUYS, ELSEWHERE, FOCUS_WEIGHT, MAX_CASTS, MOST, N_SLOTS, N_STEPS, PARTS, PAST_ROUNDS, PATH_SECONDS,
-                      SLOTS_PER_SIDE, STEP_SECONDS)
+from features import (AT_SITE, BUYS, ELSEWHERE, FOCUS_WEIGHT, HIDE_SHARE, HIDE_STEPS, MAX_CASTS, MOST, N_SLOTS, N_STEPS,
+                      PARTS, PAST_ROUNDS, PATH_SECONDS, SLOTS_PER_SIDE, STEP_SECONDS)
 from gru import SiteGRU
 from history import economy, past_rounds
+from landings import landings
 from metrics import show, show_counts
 from rotations import MOVERS, rotation_report
 from stacks import report, seen_this_game, setup_table
@@ -25,6 +26,7 @@ COUNT_WEIGHT = 0.3
 ROTATE_WEIGHT = 1.0
 VIEWS = ["full", "defenders", "attackers"]
 TEST_BATCHES = 20
+PLACE, NEAR, CLOSE = slice(0, 14), slice(9, 12), slice(5, 7)
 WARMUP, LOWEST_RATE = 0.1, 0.05
 PLAYERS, ROUND, SITES = slice(0, N_SLOTS), N_SLOTS, slice(N_SLOTS + 1, N_SLOTS + 1 + N_SITES)
 TRACKS = N_SLOTS + 1 + N_SITES
@@ -79,7 +81,7 @@ class States:
                 habit[:, D, :N_SITES] = self.setup["player"]
         self.players = self.flat(
             np.concatenate([rel.reshape(len(rows), N_SLOTS, 6), dist, near], 2) * known[..., None],
-            np.stack([known, alive, health, np.minimum(age, 60) / 20 * known, casts, carrier], 2),
+            np.stack([known, np.minimum(age, 60) / 20 * known, alive, health, casts, carrier], 2),
             starts[rows], habit[rows])
 
         tend = tendency(d, prior)
@@ -116,10 +118,14 @@ class States:
         cm = np.repeat(m, d["round_casts"])
         attack = d["cast_actor"] < SLOTS_PER_SIDE
         placed = np.where(attack, own, theirs)[:, None]
-        self.cast_shown = attack | theirs
-        rel = (d["cast_xy"][:, None] - sites[cm]) / UNIT * exists[cm][..., None]
+        self.cast_shown, spots, located = attack | theirs, d["cast_xy"], placed
+        if "visible" in parts:
+            spot, seen = landings(d)
+            self.cast_shown = self.cast_shown | seen
+            spots, located = np.where(placed, spots, spot), placed | seen[:, None]
+        rel = (spots[:, None] - sites[cm]) / UNIT * exists[cm][..., None]
         self.casts = self.flat(
-            rel.reshape(len(cm), 6) * placed, d["cast_aim"] * placed, cast_toward(d) * placed, attack[:, None], placed)
+            rel.reshape(len(cm), 6) * located, d["cast_aim"] * placed, cast_toward(d) * placed, attack[:, None], located)
         train_cast = np.repeat(d["round_split"] == 0, d["round_casts"])
         abilities = {a: i + 1 for i, a in enumerate(sorted(set(d["cast_name"][train_cast])))}
         self.cast_name = torch.tensor([abilities.get(a, 0) for a in d["cast_name"]])
@@ -152,11 +158,23 @@ class States:
     def flat(*parts):
         return torch.from_numpy(np.concatenate(parts, -1).astype(np.float16))
 
-    def batch(self, idx, device):
+    @staticmethod
+    def hide(out):
+        players, R, T = out["players"], *out["players"].shape[:2]
+        blocks = torch.rand(R, T // HIDE_STEPS + 2, N_SLOTS) < HIDE_SHARE
+        first = torch.randint(HIDE_STEPS, (R, 1)) + torch.arange(T)
+        hidden = blocks[torch.arange(R)[:, None], first // HIDE_STEPS]
+        players[..., PLACE] = players[..., PLACE] * ~hidden[..., None]
+        near = players[..., NEAR]
+        out["sites"][..., CLOSE] = torch.stack([near[:, :, A].sum(2), near[:, :, D].sum(2)], -1)
+
+    def batch(self, idx, device, training=False):
         T = int(self.n[idx].max())
         mask = np.arange(T) < self.n[idx][:, None]
         states = self.start[idx][:, None] + np.minimum(np.arange(T), self.n[idx][:, None] - 1)
         out = {name: getattr(self, name)[states].float() for name in ("players", "game", "sites")}
+        if training and "hiding" in self.parts:
+            self.hide(out)
         real_steps = torch.from_numpy(mask)
         out |= {"mask": real_steps, "agents": self.agents[idx], "maps": self.maps[idx],
                 "exists": self.exists[idx], "target": self.target[states], "later": self.later[states],
@@ -276,7 +294,7 @@ def batches(s, rounds, size, device, shuffle=False):
     if shuffle:
         np.random.shuffle(groups)
     for idx in groups:
-        yield idx, s.batch(idx, device)
+        yield idx, s.batch(idx, device, training=shuffle)
 
 
 @torch.no_grad()

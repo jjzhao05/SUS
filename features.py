@@ -22,7 +22,8 @@ PISTOL_ROUNDS = (1, 13)
 CAST_FEATURES = ["x", "y", "aim_x", "aim_y"]
 MAX_CASTS = 12
 
-PARTS = ["utility", "sites", "players", "buys", "paths", "lulls", "focus", "history", "economy", "visible"]
+PARTS = ["utility", "sites", "players", "buys", "paths", "lulls", "focus", "history", "economy", "visible", "hiding"]
+HIDE_SHARE, HIDE_STEPS = 0.15, 5
 
 COMMIT_DISTANCE = 2500.0
 SET_DISTANCE, SET_MARGIN, SET_STEPS = 4000.0, 1000.0, 3
