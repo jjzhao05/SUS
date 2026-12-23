@@ -1,45 +1,23 @@
-"""Scores shared by baselines.py and transformer.py.
-
-Every model gives P(A), P(B), P(C), P(no plant) for every state. Two questions are scored:
-
-    which site   only rounds with a plant, probabilities rescaled to the sites alone
-    all four     every round, "no plant" included
-
-The rows that matter most are the mid-round ones: after first contact, before the
-attackers commit to a site (dataset.mid_round). "quiet moments" leaves out running fights, and
-"as it starts" takes one state per stretch, so long ones do not count more.
-
-The clock buckets take one state per round; "all states" weighs long rounds more.
-"""
-
 import numpy as np
 
 from features import NO_PLANT, SITE_XY
 
-CLOCK = [0, 10, 20, 30, 40, 50]  # seconds since freeze time ended
-BEFORE = [(20, 22), (10, 12), (4, 6), (0, 2)]  # seconds left until the plant
+CLOCK = [0, 10, 20, 30, 40, 50]
+BEFORE = [(20, 22), (10, 12), (4, 6), (0, 2)]
 
 
 def score(prob, label):
-    """Accuracy and log loss (nats) of [n, k] probabilities."""
     p = np.clip(prob[np.arange(len(label)), label], 1e-6, None)
     return float((prob.argmax(1) == label).mean()), float(-np.log(p).mean())
 
 
 def calibration_error(prob, label, bins=10):
-    """Mean gap between how sure the model says it is of its first choice and how often it is right."""
     sure, right = prob.max(1), prob.argmax(1) == label
     group = np.minimum((sure * bins).astype(int), bins - 1)
     return float(sum(abs(sure[group == g].sum() - right[group == g].sum()) for g in np.unique(group)) / len(label))
 
 
 def evaluate(prob, time, label, plant_time, maps, mid, opens, quiet):
-    """{bucket: (states, site accuracy, site log loss, four-way accuracy, four-way log loss,
-    site calibration error)}.
-
-    maps holds each state's index into sorted(SITE_XY). Maps with three sites are harder to
-    call than maps with two, so they are also scored apart.
-    """
     three = np.array([len(SITE_XY[name]) == 3 for name in sorted(SITE_XY)])[maps]
     planted = label != NO_PLANT
     sites = prob[:, :NO_PLANT] / np.clip(prob[:, :NO_PLANT].sum(1, keepdims=True), 1e-9, None)
@@ -65,7 +43,6 @@ def evaluate(prob, time, label, plant_time, maps, mid, opens, quiet):
 
 
 def show(tables):
-    """Print the scores of several models side by side."""
     names = list(tables)
     buckets = list(tables[names[0]])
     for title, i in (("which site, accuracy % / log loss", 1), ("all four, accuracy % / log loss", 3)):

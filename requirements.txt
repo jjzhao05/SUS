@@ -3,4 +3,3 @@ orjson
 zstandard
 lightgbm
 torch
-streamlit

@@ -1,23 +1,3 @@
-"""Test each new input on its own: same data and split, several seeds each.
-
-    first     the first version's inputs
-    +utility  first + ability casts          +sites  first + shared site scoring
-    +players  first + player tendencies      +buys   first + buy types
-    +paths    first + each attacker's destination as a second target
-    +lulls    first + time and place of the last fight
-    +focus    first + mid-round states weighed more in training
-    all       everything
-
-The seeds show how much a score moves by chance; a change only counts if it moves the mean
-by more than that. Finished runs are kept in data/models/experiments, so an interrupted
-batch picks up where it stopped. Compare variants on val, and look at --test once at the end.
-
-Usage:
-    python experiments.py                                 # both models, full view, 3 seeds
-    python experiments.py --model gbm --view defenders
-    python experiments.py --show --test                   # only print finished runs
-"""
-
 import argparse
 import json
 import subprocess
@@ -52,7 +32,6 @@ def run(model, view, variant, seed, extra):
 
 
 def table(model, view, split):
-    """Site accuracy and log loss, mean and spread over the seeds."""
     print(f"\n{model}, {view}, {split}: site accuracy % (+- sd over seeds) / log loss (+- sd)")
     print(f"{'':36s}" + "".join(f"{v:>28s}" for v in VARIANTS))
     for bucket in BUCKETS:
@@ -69,20 +48,20 @@ def table(model, view, split):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--model", choices=["gbm", "transformer"], nargs="+", default=["gbm", "transformer"])
     parser.add_argument("--view", choices=["full", "defenders"], nargs="+", default=["full"])
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--show", action="store_true", help="train nothing, print what is finished")
     parser.add_argument("--test", action="store_true", help="also print the test set")
-    args, extra = parser.parse_known_args()  # anything else goes to transformer.py, e.g. --epochs 15
+    args, extra = parser.parse_known_args()
     RUNS.mkdir(parents=True, exist_ok=True)
 
     for model in args.model:
         for view in args.view:
             for variant in [] if args.show else VARIANTS:
                 if model == "gbm" and variant in ("+sites", "+paths"):
-                    continue  # these two only exist in the transformer
+                    continue
                 for seed in range(args.seeds):
                     run(model, view, variant, seed, extra)
             for split in ("val", "test") if args.test else ("val",):

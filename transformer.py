@@ -1,30 +1,3 @@
-"""Factorized transformer that predicts the site hit from the round so far.
-
-The CS2 movement model with a new output. One example is a round, with a state every 2 s
-and up to 26 tokens per state: ten players, the round, the map's sites and the latest 12
-ability casts. Each block runs
-
-    time attention    every player, round and site token over its own past (causal)
-    entity attention  all tokens of the same state
-    feed-forward
-
-so one pass predicts at every state of the round. Mid-round, from first contact
-until the attackers commit, is what the model is for: those states weigh more in training,
-and val loss on them picks the epoch. Instead of six paths, the output is P(A), P(B), P(C),
-P(no plant). The CS2 report found that ranking the options was the weak
-spot, so each site is an option with its own token, and one shared head scores them all:
-what the model learns about a site on Ascent also trains the sites of Haven and Lotus.
-The site is one decision of the whole team. A second output asks where each attacker will be
-in 10 s (at A, B, C or elsewhere), so the model also learns whose moves show the plan.
-
-Cast tokens take part in entity attention only, like the grenades of the CS2 model.
-
-Usage:
-    python transformer.py                                # all positions known
-    python transformer.py --view defenders               # what the defense learned from fights
-    python transformer.py --without utility sites        # switch inputs off, see features.PARTS
-"""
-
 import argparse
 import json
 import math
@@ -41,15 +14,14 @@ from features import (AT_SITE, BUYS, ELSEWHERE, FOCUS_WEIGHT, MAX_CASTS, N_SLOTS
                       STEP_SECONDS)
 from metrics import show
 
-UNIT = 5000.0  # positions are fed in units of 50 m
+UNIT = 5000.0
 N_SITES = 3
-PATH_WEIGHT = 0.3  # of the attackers' destinations in the loss
+PATH_WEIGHT = 0.3
 PLAYERS, ROUND, SITES = slice(0, N_SLOTS), N_SLOTS, slice(N_SLOTS + 1, N_SLOTS + 1 + N_SITES)
-TRACKS = N_SLOTS + 1 + N_SITES  # the tokens that get time attention
+TRACKS = N_SLOTS + 1 + N_SITES
 
 
 def destinations(d, rows):
-    """[state, 5] where each attacker is now and PATH_SECONDS later, -1 if dead or the round is over by then."""
     sites, exists = site_table()
     m = d["round_map"][rows]
     dist = np.linalg.norm(d["xy"][:, A, None] - sites[m][:, None], axis=-1)
@@ -63,8 +35,6 @@ def destinations(d, rows):
 
 
 class States:
-    """Every state as flat tensors, cut into padded batches of rounds by batch()."""
-
     def __init__(self, view, parts=PARTS):
         d = load()
         self.d, self.parts, R = d, parts, len(d["round_n"])
@@ -75,7 +45,6 @@ class States:
         prior = map_prior(d)
         real = exists[m[rows]]
 
-        # Players, relative to the sites of their map.
         alive = d["health"] > 0
         xy, age, health = d["xy"].copy(), np.repeat(d["age"][:, None], N_SLOTS, 1), d["health"] / 100
         carrier = d["spike"][:, None] == np.arange(N_SLOTS)
@@ -96,14 +65,12 @@ class States:
             np.stack([known, alive, health, np.minimum(age, 60) / 20 * known, d["casts"] / 3, carrier], 2),
             starts[rows], habit[rows])
 
-        # The round.
         tend = tendency(d, prior)
         buys = np.zeros((R, 2, len(BUYS)))
         if "buys" in parts:
             buys = np.eye(len(BUYS))[buy_types(d)]
             buys[:, 0] *= full
         spike = (d["spike_xy"][:, None] - sites[m[rows]]) / UNIT * real[..., None] * full
-        # The last fight: how long ago (for the round and every site) and where, relative to the sites.
         fought = (d["since_fight"] < NEVER) & ("lulls" in parts)
         fight = (d["fight_xy"][:, None] - sites[m[rows]]) / UNIT * real[..., None] * fought[:, None, None]
         since = np.stack([fought, np.minimum(d["since_fight"], 60) / 20 * fought, d["killed"] & fought], 1)
@@ -115,7 +82,6 @@ class States:
             spike.reshape(len(rows), 6), ((d["spike"] < 0) & full)[:, None], buys.reshape(R, -1)[rows],
             fight.reshape(len(rows), 6), since)
 
-        # Each site: its share of what the team and its players did before, and who is near it.
         close = np.stack([near[:, who].copy() * known[:, who, None] for who in (A, slice(SLOTS_PER_SIDE, None))], 1).sum(2)
         self.sites = self.flat(
             tend[rows, :N_SITES, None], habit[:, A, :N_SITES].mean(1)[rows][..., None],
@@ -123,7 +89,6 @@ class States:
             np.linalg.norm(spike, axis=-1)[..., None], close.transpose(0, 2, 1),
             np.linalg.norm(fight, axis=-1)[..., None], np.repeat(since[:, None], N_SITES, 1))
 
-        # Ability casts, one row per cast. The defenders hear an attacker's cast but don't place it.
         cm = np.repeat(m, d["round_casts"])
         attack = d["cast_actor"] < SLOTS_PER_SIDE
         placed = (full | ~attack)[:, None]
@@ -131,7 +96,7 @@ class States:
         self.casts = self.flat(
             rel.reshape(len(cm), 6) * placed, d["cast_aim"] * placed, cast_toward(d) * placed, attack[:, None], placed)
         train_cast = np.repeat(d["round_split"] == 0, d["round_casts"])
-        abilities = {a: i + 1 for i, a in enumerate(sorted(set(d["cast_name"][train_cast])))}  # 0 = new since training
+        abilities = {a: i + 1 for i, a in enumerate(sorted(set(d["cast_name"][train_cast])))}
         self.cast_name = torch.tensor([abilities.get(a, 0) for a in d["cast_name"]])
         self.cast_time = torch.from_numpy(d["cast_time"])
 
@@ -148,11 +113,9 @@ class States:
 
     @staticmethod
     def flat(*parts):
-        """Join features on the last axis in half precision (all rounds stay in memory)."""
         return torch.from_numpy(np.concatenate(parts, -1).astype(np.float16))
 
     def batch(self, idx, device):
-        """Rounds idx, padded to the longest of them."""
         T = int(self.n[idx].max())
         mask = np.arange(T) < self.n[idx][:, None]
         states = self.start[idx][:, None] + np.minimum(np.arange(T), self.n[idx][:, None] - 1)
@@ -175,8 +138,6 @@ def mlp(n, d):
 
 
 class Attention(nn.Module):
-    """Pre-norm self-attention. Padded states come after the real ones, so a causal mask is enough in time."""
-
     def __init__(self, d, heads, dropout):
         super().__init__()
         self.heads, self.dropout = heads, dropout
@@ -198,7 +159,7 @@ class SiteTransformer(nn.Module):
         self.player, self.game, self.site, self.cast = (mlp(n, d) for n in (n_player, n_game, n_site, n_cast))
         self.agent, self.ability = nn.Embedding(n_agents, d), nn.Embedding(n_abilities, d)
         self.map, self.side = nn.Embedding(len(MAPS), d), nn.Embedding(2, d)
-        self.place = nn.Embedding(len(MAPS) * N_SITES, d)  # what is particular to one site
+        self.place = nn.Embedding(len(MAPS) * N_SITES, d)
         for e in (self.agent, self.ability, self.map, self.side, self.place):
             nn.init.normal_(e.weight, std=0.1)
         angles = torch.arange(N_STEPS)[:, None] * torch.exp(torch.arange(0, d, 2) * (-math.log(1000.0) / d))
@@ -208,12 +169,10 @@ class SiteTransformer(nn.Module):
                            "ffn": nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 4 * d), nn.GELU(), nn.Dropout(dropout),
                                                 nn.Linear(4 * d, d))}) for _ in range(blocks))
         self.norm = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout))
-        # Shared scoring: one number per site token and one for "no plant". Otherwise four from the round token.
         self.score, self.head = nn.Linear(d, 1), nn.Linear(d, 1 if self.site_head else 4)
         self.path = nn.Linear(d, 4) if self.path_head else None
 
     def forward(self, b):
-        """Site logits [round, step, 4] and each attacker's destination logits [round, step, 5, 4] (or None)."""
         B, T = b["players"].shape[:2]
         device = b["players"].device
         side = (torch.arange(N_SLOTS, device=device) >= SLOTS_PER_SIDE).long()
@@ -247,7 +206,6 @@ class SiteTransformer(nn.Module):
 
 
 def batches(s, rounds, size, device, shuffle=False):
-    """Batches of rounds of similar length, so that little is padded."""
     n = s.n[rounds].astype(float)
     if shuffle:
         n += np.random.uniform(-3, 3, len(n))
@@ -260,7 +218,6 @@ def batches(s, rounds, size, device, shuffle=False):
 
 @torch.no_grad()
 def predict(model, s, rounds):
-    """[state, 4] probabilities for the given rounds, zeros for the rest."""
     model.eval()
     out = np.zeros((len(s.label), N_STEPS, 4), np.float32)
     for idx, b in batches(s, rounds, 256, next(model.parameters()).device):
@@ -282,7 +239,6 @@ def loss_fn(model, b):
 
 @torch.no_grad()
 def path_accuracy(model, s, rounds):
-    """Share of right destinations 10 s ahead: the model, assuming nobody moves, and the model on those who do."""
     model.eval()
     right, still, moved = [], [], []
     for idx, b in batches(s, rounds, 256, next(model.parameters()).device):
@@ -301,7 +257,7 @@ def path_accuracy(model, s, rounds):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--view", choices=["full", "defenders"], default="full")
     parser.add_argument("--without", choices=PARTS, nargs="+", default=[], help="inputs to leave out")
     parser.add_argument("--name", help="file name under data/models, default transformer_<view>")

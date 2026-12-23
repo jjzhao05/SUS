@@ -1,15 +1,3 @@
-"""GRID event feeds -> data/processed/{series_id}.npz, one file per series.
-
-Every file holds a `rounds` table (one row per live round) and flat `step` arrays;
-rounds' start/n_steps slice the steps. Positions stay in game units (cm). Rounds that
-GRID rolls back are dropped, and only series GRID marks valid are read.
-
-Usage:
-    python build_dataset.py                 # everything, skips series already built
-    python build_dataset.py --limit 20      # quick check
-    python build_dataset.py --overwrite     # after changing features.py
-"""
-
 import argparse
 import csv
 import time
@@ -35,15 +23,10 @@ def current_game(event):
     return games[-1] if games else None
 
 
-NO_CAST = (np.nan,) * len(CAST_FEATURES)  # any other event, or a cast the supplement does not have
+NO_CAST = (np.nan,) * len(CAST_FEATURES)
 
 
 def load_casts(series_id):
-    """{GRID event id: caster x, y and aim x, y} from the ability supplement.
-
-    Positions are interpolated between the movement samples around the cast (0.2 s apart, 1 s
-    in VCT Americas 2025). If those are too far apart, the sample nearest the cast is used.
-    """
     path = DATA_DIR / "val-ability-supplements" / f"{series_id}.jsonl.zst"
     casts = {}
     if not path.exists():
@@ -65,8 +48,6 @@ def on_map(xy):
 
 
 class Round:
-    """One live round, from the end of freeze time to the plant or the end of the round."""
-
     def __init__(self, game, when):
         teams = {t["side"]: t for t in game["teams"]}
         self.game_id, self.start = game["id"], when
@@ -100,7 +81,6 @@ class Round:
         for end in (event["actor"], event["target"]):
             state = ((end.get("state") or {}).get("game") or {}) if end["type"] == "player" else {}
             if "currentHealth" in state and end["id"] in self.slot:
-                # The feed misses healing, so the living can seem to have no health left.
                 self.health[self.slot[end["id"]]] = max(state["currentHealth"], 1) if state.get("alive", True) else 0
 
     def add(self, when, kind, actor, target, name, cast=NO_CAST):
@@ -108,11 +88,10 @@ class Round:
                            self.spike, self.xy.copy(), self.health.copy(), cast))
 
 
-ULTIMATES = set()  # ability ids seen in the ULTIMATE slot, filled from the ability supplements
+ULTIMATES = set()
 
 
 def load_ultimates():
-    """The feed does not say which ability is the ultimate; the ability supplement does."""
     found = set()
     paths = sorted((DATA_DIR / "val-ability-supplements").glob("*.jsonl.zst"))
     for path in paths[::8]:
@@ -129,7 +108,6 @@ def init_worker(ultimates):
 
 
 def parse(path, casts=None):
-    """All finished rounds of a feed, in order, without the ones GRID rolled back. casts: see load_casts."""
     rounds, live, casts = {}, None, casts or {}
     session = 0
     with zstandard.open(path, "rt", encoding="utf-8") as f:
@@ -159,7 +137,7 @@ def parse(path, casts=None):
                         live.winner = actor["id"]
                         live = None
                     elif not np.isnan(live.plant_time):
-                        pass  # after the plant only the winner still matters
+                        pass
                     elif kind == "player-completed-plantBomb":
                         live.plant_time = (when - live.start).total_seconds()
                         live.plant_xy, live.planter = tuple(live.xy[a]), a
@@ -202,7 +180,7 @@ def build(series_id, scheduled, event_name):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, help="only the first N series")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--overwrite", action="store_true", help="rebuild series that already have an .npz")

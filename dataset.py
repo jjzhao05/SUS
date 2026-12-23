@@ -1,46 +1,28 @@
-"""data/processed/ -> game states every 2 s, with the site the round ends up at as the label.
-
-A state at time t only uses events up to t, and a round contributes states until the
-plant (or its end). Two views of the same state:
-
-    full        all ten positions, as an observer sees them
-    defenders   an attacker's position is only known from the last time they traded damage
-                with a defender; their health, guns, buy and the spike carrier are unknown, and an
-                attacker's ability cast is heard but not placed
-
-The feed has no line of sight, so the defenders' view leaves out attackers who were seen
-or heard without a hit. A real defense usually knows more than this.
-
-Series are split by date: the model is trained on older matches and tested on the latest.
-"""
-
 import numpy as np
 
 from features import (BUYS, COMMIT_DISTANCE, ECO_BELOW, FULL_FROM, K, N_SLOTS, N_STEPS, NO_PLANT, PISTOL_ROUNDS,
                       PROCESSED_DIR, QUIET_SECONDS, ROOT, SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
 
 CACHE = ROOT / "data" / "states.npz"
-SPLITS = {"train": 0.75, "val": 0.10, "test": 0.15}  # shares of the series, oldest first
+SPLITS = {"train": 0.75, "val": 0.10, "test": 0.15}
 MAPS = sorted(SITE_XY)
-NEVER = 200.0  # age in seconds of a position nobody has seen yet
+NEVER = 200.0
 
 
 def round_states(z, r):
-    """The states and the ability casts of round r of one processed file, or None if it has none."""
     rows = slice(z["start"][r], z["start"][r] + z["n_steps"][r])
-    times = np.maximum.accumulate(z["step_time"][rows])  # a few envelopes arrive slightly out of order
+    times = np.maximum.accumulate(z["step_time"][rows])
     end = z["plant_time"][r] if not np.isnan(z["plant_time"][r]) else times[-1]
     query = np.arange(N_STEPS) * STEP_SECONDS
     query = query[query < end]
     if len(query) == 0:
         return None
-    at = np.searchsorted(times, query, side="right") - 1  # last event at or before each query time
+    at = np.searchsorted(times, query, side="right") - 1
 
     xy, kind = z["step_xy"][rows], z["step_kind"][rows]
     actor, target, spike = z["step_actor"][rows], z["step_target"][rows], z["step_spike"][rows]
     n = len(times)
 
-    # Positions only change when GRID samples them; most damage events repeat the previous ones.
     moved = np.ones(n, bool)
     moved[1:] = (xy[1:] != xy[:-1]).any((1, 2))
     sampled = np.maximum.accumulate(np.where(moved, times, 0))
@@ -50,11 +32,10 @@ def round_states(z, r):
     seen = np.zeros((n, N_SLOTS), bool)
     seen[np.nonzero(fight)[0], actor[fight]] = True
     seen[np.nonzero(fight)[0], target[fight]] = True
-    last = np.maximum.accumulate(np.where(seen, np.arange(n)[:, None], -1))  # last step each player was seen at
+    last = np.maximum.accumulate(np.where(seen, np.arange(n)[:, None], -1))
     seen_xy = np.where((last >= 0)[..., None], xy[last, np.arange(N_SLOTS)], 0)
     seen_time = np.where(last >= 0, times[last], -np.inf)
 
-    # The last trade of damage between the teams: when, and the point halfway between the two players.
     fights = np.nonzero(fight)[0]
     halfway = (xy[fights, actor[fights]] + xy[fights, target[fights]]) / 2
     latest = np.searchsorted(times[fights], query, side="right") - 1
@@ -69,7 +50,6 @@ def round_states(z, r):
     casts[np.nonzero(cast)[0], actor[cast]] = 1
     casts = casts.cumsum(0)
 
-    # A dropped spike lies where its last carrier was when they lost it.
     spike_xy, spot = np.zeros((n, 2), np.float32), np.zeros(2, np.float32)
     for i in range(n):
         carrier = spike[i] if spike[i] >= 0 else (actor[i] if kind[i] == K["spike_drop"] else -1)
@@ -77,7 +57,6 @@ def round_states(z, r):
             spot = xy[i, carrier]
         spike_xy[i] = spot
 
-    # Casts before the last state, oldest first. A state at t has seen the first n_casts of them.
     is_cast = cast & (times <= query[-1])
     where = z["step_cast"][rows][is_cast]
     where = np.where(np.isnan(where), 0, where)
@@ -100,7 +79,7 @@ def build():
     files.sort(key=lambda z: (str(z["scheduled"]), str(z["series_id"])))
     shares = np.cumsum(list(SPLITS.values()))
     states, casts, rounds = {}, {}, {}
-    past = {}  # (team or player, map) -> plants per site of the rounds they attacked in earlier series
+    past = {}
 
     def add(table, row):
         for key, value in row.items():
@@ -109,7 +88,7 @@ def build():
     for i, z in enumerate(files):
         z = {k: z[k] for k in z.files}
         split = int(np.searchsorted(shares, (i + 0.5) / len(files)))
-        new, game = [], {}  # this series' plants; (game, team) -> plants per site so far and the last label
+        new, game = [], {}
         for r in np.argsort(z["number"], kind="stable"):
             name, team = str(z["map"][r]), str(z["teams"][r][0])
             sites = np.array(SITE_XY[name])
@@ -145,7 +124,6 @@ def build():
 
 
 def load(rebuild=False):
-    """All states (flat, in round order) and rounds (round_*), built once and cached."""
     if rebuild or not CACHE.exists():
         build()
     with np.load(CACHE) as z:
@@ -153,8 +131,6 @@ def load(rebuild=False):
 
 
 def mid_round(d):
-    """Per state: is it mid-round (see features.COMMIT_DISTANCE), does it open such a stretch, and is it
-    a quiet moment of one, with no fight going on. Uses the true positions, whatever the model sees."""
     rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
     sites, exists = site_table()
     sites = np.where(exists[..., None], sites, np.inf)[d["round_map"][rows]]
@@ -172,14 +148,12 @@ def mid_round(d):
 
 
 def buy_types(d):
-    """[round, 2] index into BUYS for the attackers and the defenders."""
     mean = d["round_starts"][:, :, 0].reshape(-1, 2, SLOTS_PER_SIDE).mean(2)
     buy = np.where(mean < ECO_BELOW, BUYS.index("eco"), np.where(mean < FULL_FROM, BUYS.index("force"), BUYS.index("full")))
     return np.where(np.isin(d["round_number"], PISTOL_ROUNDS)[:, None], BUYS.index("pistol"), buy)
 
 
 def site_table():
-    """[map, 3, 2] site positions and [map, 3] which exist."""
     xy, exists = np.zeros((len(MAPS), 3, 2), np.float32), np.zeros((len(MAPS), 3), bool)
     for m, name in enumerate(MAPS):
         n = len(SITE_XY[name])

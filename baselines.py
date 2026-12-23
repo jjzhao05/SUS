@@ -1,11 +1,3 @@
-"""Baselines for the site hit: map prior, team tendency, nearest site and gradient boosting.
-
-Usage:
-    python baselines.py                  # both views, prints val and test tables
-    python baselines.py --view defenders
-    python baselines.py --without utility players buys lulls focus   # the first version's inputs
-"""
-
 import argparse
 import json
 
@@ -18,13 +10,12 @@ from metrics import evaluate, show
 
 OUT = ROOT / "data" / "models"
 A, D = slice(0, SLOTS_PER_SIDE), slice(SLOTS_PER_SIDE, None)
-PRIOR_ROUNDS = 10  # a team's history is mixed with this many rounds of the map's average
-CAST_SECONDS = 15.0  # utility older than this is not counted
-FAR = 30000.0  # distance standing in for "no such player"
+PRIOR_ROUNDS = 10
+CAST_SECONDS = 15.0
+FAR = 30000.0
 
 
 def map_prior(d):
-    """[map, 4] share of each outcome in the training rounds, with add-one smoothing."""
     xy, exists = site_table()
     counts = np.concatenate([exists, np.ones((len(MAPS), 1))], 1).astype(np.float64)
     on = d["round_split"] == 0
@@ -33,27 +24,21 @@ def map_prior(d):
 
 
 def tendency(d, prior):
-    """[round, 4] what this team did on this map in earlier series and earlier in this game."""
     counts = d["round_past"] + d["round_game_past"] + PRIOR_ROUNDS * prior[d["round_map"]]
     return counts / counts.sum(1, keepdims=True)
 
 
 def player_tendency(d, prior):
-    """[round, 5, 4] where each attacker's team planted on this map in earlier series, whoever the team was."""
     counts = d["round_player_past"] + PRIOR_ROUNDS * prior[d["round_map"]][:, None]
     return counts / counts.sum(2, keepdims=True)
 
 
 def recent_casts(d, first, states):
-    """[state, MAX_CASTS] rows of the cast table seen by each state, newest first, and which are real.
-
-    first is each state's round_cast_start."""
     back = d["n_casts"][states][:, None] - 1 - np.arange(MAX_CASTS)
     return first[:, None] + np.maximum(back, 0), back >= 0
 
 
 def cast_toward(d):
-    """[cast, site] whether a cast was made on the site or aimed at it."""
     sites, exists = site_table()
     m = np.repeat(d["round_map"], d["round_casts"])
     to_site = sites[m] - d["cast_xy"][:, None]
@@ -64,7 +49,6 @@ def cast_toward(d):
 
 
 def distances(d, view, rows):
-    """[state, player, site] distances with FAR for dead or unknown players, and who is known."""
     sites, exists = site_table()
     m = d["round_map"][rows]
     alive = d["health"] > 0
@@ -79,7 +63,6 @@ def distances(d, view, rows):
 
 
 def nearest_site(d, dist, known, prior, rows):
-    """Softmax over the attackers' mean distance to each site; the "no plant" share is the map's."""
     n = np.maximum(known[:, A].sum(1), 1)[:, None]
     mean = np.where(known[:, A, None], dist[:, A], 0).sum(1) / n
     mean[~site_table()[1][d["round_map"][rows]]] = FAR
@@ -89,7 +72,6 @@ def nearest_site(d, dist, known, prior, rows):
 
 
 def features(d, view, rows, dist, known, prior, tend, parts=PARTS):
-    """Hand-made features, all relative to the sites so that every map shares the same model."""
     full = view == "full"
     cols, names = [], []
 
@@ -107,7 +89,7 @@ def features(d, view, rows, dist, known, prior, tend, parts=PARTS):
     add("position_age", d["age"])
     add("round", d["round_number"][rows])
     add("score", d["round_score"][rows])
-    sides = (A, D) if full else (D,)  # the defenders are not told the attackers' health or guns
+    sides = (A, D) if full else (D,)
     add("loadout", np.stack([d["round_starts"][rows][:, who, 0].sum(1) for who in sides], 1))
     add("ults", d["round_starts"][rows][:, :, 3].reshape(-1, 2, SLOTS_PER_SIDE).sum(2))
     add("tendency", tend[rows])
@@ -117,13 +99,13 @@ def features(d, view, rows, dist, known, prior, tend, parts=PARTS):
     add("health", np.stack([d["health"][:, who].sum(1) for who in sides], 1))
     add("casts", np.stack([d["casts"][:, A].sum(1), d["casts"][:, D].sum(1)], 1))
     for side, who in (("att", A), ("def", D)):
-        ranked = np.sort(dist[:, who], 1)  # nearest player first, per site
+        ranked = np.sort(dist[:, who], 1)
         add(f"{side}_dist", ranked)
         add(f"{side}_near", (dist[:, who, :, None] < np.array([1500, 3000, 4500])).sum(1))
         count = np.maximum(known[:, who].sum(1), 1)[:, None]
         mean = np.where(known[:, who, None], dist[:, who], 0).sum(1) / count
         add(f"{side}_mean", mean)
-        for steps in (2, 5):  # change over the last 4 and 10 s
+        for steps in (2, 5):
             before = np.maximum(index - steps, first)
             add(f"{side}_mean_change{steps}", mean - mean[before])
     add("known_attackers", known[:, A].sum(1))
@@ -166,7 +148,6 @@ def features(d, view, rows, dist, known, prior, tend, parts=PARTS):
 
 
 def train(x, names, y, split, mid, focus, seed=0):
-    """The number of trees is picked on the mid-round states of val, with or without focus."""
     params = dict(objective="multiclass", num_class=4, learning_rate=0.05, num_leaves=63, min_child_samples=400,
                   feature_fraction=0.5, bagging_fraction=0.5, bagging_freq=1, lambda_l2=5.0,
                   verbosity=-1, seed=seed)
@@ -178,8 +159,7 @@ def train(x, names, y, split, mid, focus, seed=0):
 
 
 def gbm(d, view, parts=PARTS, seed=0):
-    """Train one gradient boosting model; returns it and [state, 4] probabilities."""
-    rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])  # state -> round
+    rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
     prior = map_prior(d)
     dist, known = distances(d, view, rows)
     x, names = features(d, view, rows, dist, known, prior, tendency(d, prior), parts)
@@ -188,7 +168,6 @@ def gbm(d, view, parts=PARTS, seed=0):
 
 
 def scores(d, prob, rows, split):
-    """metrics.evaluate over the states of one split."""
     on = d["round_split"][rows] == list(SPLITS).index(split)
     r = rows[on]
     mid, opens, quiet = mid_round(d)
@@ -197,7 +176,7 @@ def scores(d, prob, rows, split):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--view", choices=["full", "defenders"], nargs="+", default=["full", "defenders"])
     parser.add_argument("--without", choices=["utility", "players", "buys", "lulls", "focus"], nargs="+", default=[])
     args = parser.parse_args()

@@ -1,14 +1,3 @@
-"""data/models/<model>_probs.npy -> data/predictions/<model>.npz, the file the replay app reads.
-
-One row per game state (every 2 s from the end of freeze time to the plant or round end):
-series_id, game_id, round_num, t, probs (A, B, C given a plant), p_plant, site, mid_round (first contact
-until commitment, see features.COMMIT_DISTANCE) and split.
-Models have seen the answers of the "train" rows, so show "test" rounds when judging one.
-
-Usage:
-    python predictions.py            # every trained model
-"""
-
 import numpy as np
 
 from baselines import OUT
