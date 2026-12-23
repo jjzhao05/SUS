@@ -1,0 +1,6 @@
+numpy
+orjson
+zstandard
+lightgbm
+torch
+streamlit
