@@ -20,7 +20,8 @@ class SiteGRU(nn.Module):
         self.inputs = nn.Sequential(nn.Linear(inputs, d), nn.GELU(), nn.Dropout(dropout))
         self.gru = nn.GRU(d, d, batch_first=True)
         self.norm = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout))
-        self.head = nn.Linear(d, N_SITES * (MOST + 2) if setup else N_SITES + 1)
+        self.head = None if setup else nn.Linear(d, N_SITES + 1)
+        self.counts = nn.Linear(d, N_SITES * (MOST + 2 if setup else MOST + 1))
         self.path = nn.Linear(d, SLOTS_PER_SIDE * (N_SITES + 1)) if self.path_head else None
 
     def forward(self, b):
@@ -38,11 +39,11 @@ class SiteGRU(nn.Module):
             order = (b["past"] * b["past_real"][..., None]).flip(1)
             x.append(each_step(self.past(order)[0][:, -1]))
         x = self.norm(self.gru(self.inputs(torch.cat(x, -1)))[0])
-        out = self.head(x)
+        counts = self.counts(x).reshape(B, T, N_SITES, -1)
         if self.setup:
-            return out.reshape(B, T, N_SITES, -1), None
+            return counts, None, None
         allowed = F.pad(b["exists"], (0, 1), value=True)
         paths = None
         if self.path_head:
             paths = self.path(x).reshape(B, T, SLOTS_PER_SIDE, -1).masked_fill(~allowed[:, None, None], -1e4)
-        return out.masked_fill(~allowed[:, None], -1e4), paths
+        return self.head(x).masked_fill(~allowed[:, None], -1e4), paths, counts
