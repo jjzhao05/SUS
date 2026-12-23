@@ -4,10 +4,11 @@ import json
 import lightgbm as lgb
 import numpy as np
 
-from dataset import A, D, FAR, MAPS, NEVER, SPLITS, buy_types, load, mid_round, site_table
-from features import FOCUS_WEIGHT, MAX_CASTS, NO_PLANT, PARTS, ROOT, SLOTS_PER_SIDE
+from dataset import (A, D, FAR, MAPS, N_SITES, NEVER, SPLITS, arrivals, at_site, buy_types, load, mid_round, set_toward,
+                     site_table)
+from features import CLASSES, FOCUS_WEIGHT, MAX_CASTS, MOST, NOWHERE, PARTS, ROOT, SLOTS_PER_SIDE
 from history import economy, past_rounds
-from metrics import evaluate, show
+from metrics import evaluate, evaluate_counts, show, show_counts
 
 OUT = ROOT / "data" / "models"
 PRIOR_ROUNDS = 10
@@ -66,7 +67,7 @@ def nearest_site(d, dist, known, prior, rows):
     mean = np.where(known[:, A, None], dist[:, A], 0).sum(1) / n
     mean[~site_table()[1][d["round_map"][rows]]] = FAR
     share = np.exp(-(mean - mean.min(1, keepdims=True)) / 2000)
-    none = prior[d["round_map"][rows], NO_PLANT][:, None]
+    none = prior[d["round_map"][rows], NOWHERE][:, None]
     return np.concatenate([share / share.sum(1, keepdims=True) * (1 - none), none], 1)
 
 
@@ -164,21 +165,59 @@ def train(x, names, y, split, mid, focus, seed=0):
                      callbacks=[lgb.early_stopping(30, verbose=False)])
 
 
-def gbm(d, view, parts=PARTS, seed=0):
+def inputs(d, view, parts=PARTS):
     rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
     prior = map_prior(d)
     dist, known = distances(d, view, rows)
-    x, names = features(d, view, rows, dist, known, prior, tendency(d, prior), parts)
-    model = train(x, names, d["round_label"][rows], d["round_split"][rows], mid_round(d)[0], "focus" in parts, seed)
+    return features(d, view, rows, dist, known, prior, tendency(d, prior), parts)
+
+
+def gbm(d, view, parts=PARTS, seed=0, prepared=None):
+    x, names = prepared or inputs(d, view, parts)
+    split = np.repeat(d["round_split"], d["round_n"])
+    model = train(x, names, d["target"], split, mid_round(d)[0], "focus" in parts, seed)
     return model, model.predict(x)
+
+
+def gbm_counts(d, x, names, focus):
+    rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
+    counts, real = arrivals(d, rows)
+    mid, odds, models = mid_round(d)[0], np.zeros((len(rows), N_SITES, MOST + 1)), []
+    for s in range(N_SITES):
+        on = real[:, s]
+        models.append(train(x[on], names, counts[on, s], d["round_split"][rows][on], mid[on], focus))
+        odds[:, s] = models[-1].predict(x)
+    return models, odds
+
+
+def usual_counts(d, rows):
+    counts, real = arrivals(d, rows)
+    m, alive = d["round_map"][rows], (d["health"][:, A] > 0).sum(1)
+    clock = np.minimum(d["time"] // 10, 9).astype(int)
+    table = np.full((len(MAPS), SLOTS_PER_SIDE + 1, 10, N_SITES, MOST + 1), 0.1)
+    for s in range(N_SITES):
+        on = real[:, s] & (d["round_split"][rows] == 0)
+        np.add.at(table, (m[on], alive[on], clock[on], s, counts[on, s]), 1)
+    return (table / table.sum(-1, keepdims=True))[m, alive, clock]
+
+
+def same_counts(d, rows):
+    near = at_site(d, d["xy"][:, A], d["health"][:, A] > 0, rows)[1].sum(1)
+    return np.where(np.minimum(near, MOST)[..., None] == np.arange(MOST + 1), 0.85, 0.05)
 
 
 def scores(d, prob, rows, split):
     on = d["round_split"][rows] == list(SPLITS).index(split)
-    r = rows[on]
-    mid, opens, quiet = mid_round(d)
-    return evaluate(prob[on], d["time"][on], d["round_label"][r], d["round_plant_time"][r], d["round_map"][r],
-                    mid[on], opens[on], quiet[on])
+    held, site, _ = set_toward(d, rows)
+    turning = held & (d["target"] != NOWHERE) & (site != d["target"])
+    return evaluate(prob[on], d["time"][on], d["target"][on].astype(int), d["until"][on], d["round_map"][rows[on]],
+                    *(x[on] for x in mid_round(d)), turning[on])
+
+
+def count_scores(d, odds, rows, split):
+    counts, real = arrivals(d, rows)
+    on = (d["round_split"][rows] == list(SPLITS).index(split)) & mid_round(d)[0]
+    return evaluate_counts(odds[on], counts[on], real[on])
 
 
 def main():
@@ -194,17 +233,27 @@ def main():
     probs = {"map prior": prior[d["round_map"][rows]], "team tendency": tendency(d, prior)[rows]}
     if "full" in args.view:
         probs["nearest site"] = nearest_site(d, *distances(d, "full", rows), prior, rows)
+    counts = {"usual": usual_counts(d, rows), "same as now": same_counts(d, rows)}
+    parts = [p for p in PARTS if p not in args.without]
     for view in args.view:
-        model, probs[f"GBM {view}"] = gbm(d, view, [p for p in PARTS if p not in args.without])
+        x, names = inputs(d, view, parts)
+        model, probs[f"GBM {view}"] = gbm(d, view, parts, prepared=(x, names))
         model.save_model(OUT / f"gbm_{view}.txt")
         np.save(OUT / f"gbm_{view}_probs.npy", probs[f"GBM {view}"].astype(np.float32))
         gain = sorted(zip(model.feature_importance("gain"), model.feature_name()), reverse=True)[:12]
+        models, counts[f"GBM {view}"] = gbm_counts(d, x, names, "focus" in parts)
+        for name, each in zip(CLASSES, models):
+            each.save_model(OUT / f"gbm_{view}_count_{name}.txt")
+        np.save(OUT / f"gbm_{view}_counts.npy", counts[f"GBM {view}"].astype(np.float32))
         print(f"GBM {view}: {model.best_iteration} trees, top features {[n for _, n in gain]}", flush=True)
 
     results = {split: {m: scores(d, p, rows, split) for m, p in probs.items()} for split in ("val", "test")}
     for split, table in results.items():
         print(f"\n{split}")
         show(table)
+        print(f"\nattackers on each site in 10 s, mid-round, {split}")
+        table["counts"] = {name: count_scores(d, odds, rows, split) for name, odds in counts.items()}
+        show_counts(table["counts"])
     (OUT / "baselines.json").write_text(json.dumps(results, indent=1))
 
 
