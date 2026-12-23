@@ -178,7 +178,7 @@ def train(x, y, names, split, mid, classes, seed=0):
     params |= dict(objective="multiclass", num_class=classes) if classes > 2 else dict(objective="binary")
     fit, val = split == 0, (split == 1) & mid
     data = lgb.Dataset(x[fit], y[fit], weight=np.where(mid[fit], FOCUS_WEIGHT, 1.0), feature_name=names,
-                       categorical_feature=["map", "site"])
+                       categorical_feature=[n for n in ("map", "site") if n in names])
     return lgb.train(params, data, 600, valid_sets=[lgb.Dataset(x[val], y[val], reference=data)],
                      callbacks=[lgb.early_stopping(30, verbose=False)])
 
