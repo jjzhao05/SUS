@@ -3,35 +3,14 @@ import json
 import lightgbm as lgb
 import numpy as np
 
-from baselines import A, D, FAR, OUT
-from dataset import MAPS, NEVER, buy_types, load, mid_round, site_table
-from features import COMMIT_DISTANCE, FOCUS_WEIGHT, SLOTS_PER_SIDE
+from baselines import OUT
+from dataset import A, D, FAR, MAPS, N_SITES, NEVER, at_site, buy_types, load, mid_round, setups, site_table
+from features import FOCUS_WEIGHT, MOST, SLOTS_PER_SIDE
+from history import economy, past_rounds
 
-MOST = 3
 STACK_FROM = 2
-N_SITES = 3
-LABEL_SECONDS = 2.0
 SEEN_SECONDS = 15.0
 HISTORY = 5
-
-
-def at_site(d, xy, there, rows):
-    sites, exists = site_table()
-    m = d["round_map"][rows]
-    dist = np.linalg.norm(xy[:, :, None] - sites[m][:, None], axis=-1)
-    dist = np.where(there[..., None] & exists[m][:, None], dist, FAR).astype(np.float32)
-    return dist, (dist < COMMIT_DISTANCE) & (dist.argmin(2)[..., None] == np.arange(N_SITES))
-
-
-def setups(d, rows):
-    time, sampled = d["time"], d["time"] - d["age"]
-    after = np.minimum(np.arange(len(rows)) + 1, len(rows) - 1)
-    has_next = (rows[after] == rows) & (sampled[after] > time)
-    wait = np.where(has_next, sampled[after] - time, np.inf)
-    share = np.where(has_next, d["age"] / np.maximum(sampled[after] - sampled, 1e-6), 0)[:, None, None]
-    xy = d["xy"][:, D] * (1 - share) + d["xy"][after][:, D] * share
-    near = at_site(d, xy, d["health"][:, D] > 0, rows)[1]
-    return near, np.minimum(d["age"], wait) <= LABEL_SECONDS
 
 
 def habits(d, rows, near, use):
@@ -183,6 +162,12 @@ def features(d, rows, usual, needed, team, player, dist, near):
     add("att_dist", ranked.transpose(0, 2, 1), True)
     add("seen_dist", np.sort(np.where(alive[:, D, None] & met[..., None], dist, FAR), 1).transpose(0, 2, 1), True)
     add("spike_dist", to_site(d["spike_xy"], np.ones(len(rows), bool)), True)
+    general, where, there = past_rounds(d, "attackers")
+    add("past", general[:, :2].reshape(len(general), -1)[rows])
+    add("past_mean", (general.sum(1) / np.maximum(there.sum(1), 1)[:, None])[rows])
+    add("economy", economy(d, "attackers")[rows])
+    by_site = where.transpose(0, 2, 1, 3)
+    add("past_site", np.concatenate([by_site[:, :, :2].reshape(len(general), N_SITES, -1), by_site.sum(2)], 2)[rows], True)
     add("site", np.repeat(np.arange(N_SITES)[None], len(rows), 0), True)
     return np.concatenate(state, 1), np.concatenate(site, 2), names[0] + names[1]
 
@@ -228,54 +213,66 @@ def evaluate(odds, call, counts, stacked, real, on):
     }
 
 
-def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    d = load()
-    rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
-    split, m = d["round_split"][rows], d["round_map"][rows]
-    real = site_table()[1][m]
-    mid, opens, quiet = mid_round(d)
+def setup_table(d, rows):
+    real = site_table()[1][d["round_map"][rows]]
+    mid = mid_round(d)[0]
     truth, known = setups(d, rows)
     counts = truth.sum(1)
     needed, stacked = find_stacks(counts, usual_setup(d, rows, counts, known & mid), real)
     counts = np.minimum(counts, MOST)
     team, player = habits(d, rows, truth, known & mid)
+    dist, near = at_site(d, d["seen_xy"][:, D], d["seen_age"][:, D] < NEVER, rows)
+    return {"real": real, "known": known, "counts": counts, "needed": needed, "stacked": stacked, "team": team,
+            "player": player, "usual": usual_odds(d, rows, counts, known & mid), "dist": dist, "near": near}
+
+
+def report(d, rows, t, odds, calls, path):
+    mid, opens, quiet = mid_round(d)
+    split, three = d["round_split"][rows], t["real"].all(1)
+    groups = {"mid-round": mid, "mid-round, as it starts": opens, "mid-round, quiet moments": quiet,
+              "mid-round, two-site maps": mid & ~three, "mid-round, three-site maps": mid & three,
+              "mid-round, all five alive": mid & (d["health"][:, D] > 0).all(1)}
+    results = {}
+    for n, name in ((1, "val"), (2, "test")):
+        results[name] = {}
+        for group, on in groups.items():
+            table = {k: evaluate(o, calls[k], t["counts"], t["stacked"], t["real"], on & t["known"] & (split == n))
+                     for k, o in odds.items()}
+            results[name][group] = table
+            print(f"\n{name}, {group:32s}" + "".join(f"{k:>22s}" for k in table))
+            for row in table[next(iter(table))]:
+                print(f"{row:38s}" + "".join(f"{x[row]:>22.3f}" for x in table.values()))
+    path.write_text(json.dumps(results, indent=1))
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    d = load()
+    rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
+    split, mid = d["round_split"][rows], mid_round(d)[0]
+    t = setup_table(d, rows)
+    known, player, near = t["known"], t["player"], t["near"]
 
     alive = d["health"][:, D] > 0
-    dist, near = at_site(d, d["seen_xy"][:, D], d["seen_age"][:, D] < NEVER, rows)
-    usual = usual_odds(d, rows, counts, known & mid)
     recent = (d["seen_age"][:, D] < SEEN_SECONDS)[..., None]
     placed = np.where(recent, np.where(near, 0.9, 0.05), player[rows])
-    odds = {"usual setup": usual, "player habits": count_odds(player[rows] * alive[..., None]),
+    odds = {"usual setup": t["usual"], "player habits": count_odds(player[rows] * alive[..., None]),
             "last seen": count_odds(placed * alive[..., None])}
-    calls = {name: stack_odds(o, needed) for name, o in odds.items()}
+    calls = {name: stack_odds(o, t["needed"]) for name, o in odds.items()}
 
-    state, site, names = features(d, rows, usual, needed, team, player, dist, near)
-    i, s = np.nonzero(real & known[:, None])
+    state, site, names = features(d, rows, t["usual"], t["needed"], t["team"], player, t["dist"], near)
+    i, s = np.nonzero(t["real"] & known[:, None])
     x = np.concatenate([state[i], site[i, s]], 1)
-    odds["model"], calls["model"] = np.zeros_like(usual), np.zeros(real.shape)
-    for name, y, out, classes in (("setups", counts, odds["model"], MOST + 1), ("stacks", stacked, calls["model"], 2)):
+    odds["model"], calls["model"] = np.zeros_like(t["usual"]), np.zeros(t["real"].shape)
+    for name, y, out, classes in (("setups", t["counts"], odds["model"], MOST + 1), ("stacks", t["stacked"], calls["model"], 2)):
         model = train(x, y[i, s], names, split[i], mid[i], classes)
         out[i, s] = model.predict(x)
         model.save_model(OUT / f"{name}.txt")
         gain = sorted(zip(model.feature_importance("gain"), model.feature_name()), reverse=True)[:12]
         print(f"{name}: {model.best_iteration} trees, top features {[n for _, n in gain]}", flush=True)
+    np.savez_compressed(OUT / "stacks_probs.npz", counts=odds["model"].astype(np.float32), stacks=calls["model"].astype(np.float32))
     print(f"mid-round moments with a trusted setup: {known[mid].mean():.0%}")
-
-    three = real.all(1)
-    groups = {"mid-round": mid, "mid-round, as it starts": opens, "mid-round, quiet moments": quiet,
-              "mid-round, two-site maps": mid & ~three, "mid-round, three-site maps": mid & three,
-              "mid-round, all five alive": mid & alive.all(1)}
-    results = {}
-    for n, name in ((1, "val"), (2, "test")):
-        results[name] = {}
-        for group, on in groups.items():
-            table = {k: evaluate(o, calls[k], counts, stacked, real, on & known & (split == n)) for k, o in odds.items()}
-            results[name][group] = table
-            print(f"\n{name}, {group:32s}" + "".join(f"{k:>16s}" for k in table))
-            for row in table["model"]:
-                print(f"{row:38s}" + "".join(f"{t[row]:>16.3f}" for t in table.values()))
-    (OUT / "stacks.json").write_text(json.dumps(results, indent=1))
+    report(d, rows, t, odds, calls, OUT / "stacks.json")
 
 
 if __name__ == "__main__":
