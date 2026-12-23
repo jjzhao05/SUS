@@ -9,17 +9,18 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from baselines import OUT, cast_toward, map_prior, player_tendency, recent_casts, scores, tendency
-from dataset import A, D, MAPS, N_SITES, NEVER, buy_types, load, mid_round, site_table
+from baselines import OUT, cast_toward, count_scores, map_prior, player_tendency, recent_casts, scores, tendency
+from dataset import A, D, MAPS, N_SITES, NEVER, arrivals, buy_types, load, mid_round, site_table
 from features import (AT_SITE, BUYS, ELSEWHERE, FOCUS_WEIGHT, MAX_CASTS, MOST, N_SLOTS, N_STEPS, PARTS, PAST_ROUNDS, PATH_SECONDS,
                       SLOTS_PER_SIDE, STEP_SECONDS)
 from gru import SiteGRU
 from history import economy, past_rounds
-from metrics import show
+from metrics import show, show_counts
 from stacks import report, seen_this_game, setup_table
 
 UNIT = 5000.0
 PATH_WEIGHT = 0.3
+COUNT_WEIGHT = 0.3
 VIEWS = ["full", "defenders", "attackers"]
 TEST_BATCHES = 20
 PLAYERS, ROUND, SITES = slice(0, N_SLOTS), N_SLOTS, slice(N_SLOTS + 1, N_SLOTS + 1 + N_SITES)
@@ -126,7 +127,8 @@ class States:
         self.sizes = dict(n_player=self.players.shape[-1], n_game=self.game.shape[-1], n_site=self.sites.shape[-1],
                           n_cast=self.casts.shape[-1] + 1, n_past=self.past.shape[-1] if "history" in parts else 0,
                           n_agents=len(agents) + 1, n_abilities=len(abilities) + 1)
-        self.maps, self.label = torch.from_numpy(m).long(), torch.from_numpy(d["round_label"]).long()
+        self.maps, self.target = torch.from_numpy(m).long(), torch.from_numpy(d["target"]).long()
+        self.arrivals, self.trusted = (torch.from_numpy(x) for x in arrivals(d, rows))
         self.exists = torch.from_numpy(exists[m])
         self.now, later = destinations(d, rows)
         self.later = torch.from_numpy(later)
@@ -151,8 +153,10 @@ class States:
         mask = np.arange(T) < self.n[idx][:, None]
         states = self.start[idx][:, None] + np.minimum(np.arange(T), self.n[idx][:, None] - 1)
         out = {name: getattr(self, name)[states].float() for name in ("players", "game", "sites")}
-        out |= {"mask": torch.from_numpy(mask), "agents": self.agents[idx], "maps": self.maps[idx],
-                "exists": self.exists[idx], "label": self.label[idx], "later": self.later[states],
+        real_steps = torch.from_numpy(mask)
+        out |= {"mask": real_steps, "agents": self.agents[idx], "maps": self.maps[idx],
+                "exists": self.exists[idx], "target": self.target[states], "later": self.later[states],
+                "arrivals": self.arrivals[states].long(), "trusted": self.trusted[states] & real_steps[..., None],
                 "weight": torch.where(self.mid[states] & ("focus" in self.parts), FOCUS_WEIGHT, 1.0)}
         if self.past is not None:
             out |= {"past": self.past[idx], "past_real": self.past_real[idx]}
@@ -210,7 +214,7 @@ class SiteTransformer(nn.Module):
         self.norm = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout))
         self.score, self.head = nn.Linear(d, 1), nn.Linear(d, 1 if self.site_head else 4)
         self.path = nn.Linear(d, 4) if self.path_head else None
-        self.counts = nn.Linear(d, MOST + 2) if setup else None
+        self.counts = nn.Linear(d, MOST + 2 if setup else MOST + 1) if self.site_head else None
         self.past = mlp(n_past, d) if n_past else None
         self.ago = nn.Embedding(PAST_ROUNDS, d) if n_past else None
         if n_past:
@@ -246,13 +250,14 @@ class SiteTransformer(nn.Module):
             x = x + block["ffn"](x)
         x = self.norm(x[:, :, :tracks])
         if self.setup:
-            return self.counts(x[:, :, SITES]), None
+            return self.counts(x[:, :, SITES]), None, None
         logits = self.head(x[:, :, ROUND])
         if self.site_head:
             logits = torch.cat([self.score(x[:, :, SITES])[..., 0], logits], -1)
         allowed = F.pad(b["exists"], (0, 1), value=True)
         paths = self.path(x[:, :, A]).masked_fill(~allowed[:, None, None], -1e4) if self.path_head else None
-        return logits.masked_fill(~allowed[:, None], -1e4), paths
+        counts = self.counts(x[:, :, SITES]) if self.site_head else None
+        return logits.masked_fill(~allowed[:, None], -1e4), paths, counts
 
 
 MODELS = {"transformer": SiteTransformer, "gru": SiteGRU}
@@ -272,35 +277,44 @@ def batches(s, rounds, size, device, shuffle=False):
 @torch.no_grad()
 def predict(model, s, rounds):
     model.eval()
-    out = np.zeros((len(s.label), N_STEPS, *((N_SITES, MOST + 2) if model.setup else (4,))), np.float32)
+    out = np.zeros((len(s.n), N_STEPS, *((N_SITES, MOST + 2) if model.setup else (4 + N_SITES * (MOST + 1),))), np.float32)
     for idx, b in batches(s, rounds, 256, next(model.parameters()).device):
-        logits = model(b)[0].float()
-        p = torch.cat([logits[..., :-1].softmax(-1), logits[..., -1:].sigmoid()], -1) if model.setup else logits.softmax(-1)
-        out[idx, :p.shape[1]] = p.cpu().numpy()
+        logits, _, counts = model(b)
+        logits = logits.float()
+        if model.setup:
+            p = torch.cat([logits[..., :-1].softmax(-1), logits[..., -1:].sigmoid()], -1)
+        else:
+            p = logits.softmax(-1)
+            p = p if counts is None else torch.cat([p, counts.float().softmax(-1).flatten(2)], -1)
+        out[idx, :p.shape[1], ..., :p.shape[-1]] = p.cpu().numpy()
     return out[s.rows, s.steps]
 
 
 def loss_fn(model, b):
-    logits, paths = model(b)
+    logits, paths, counts = model(b)
     if model.setup:
         on = b["trusted"]
         weight = b["weight"][..., None].expand(on.shape)[on]
         each = F.cross_entropy(logits[on][:, :-1], b["counts"][on], reduction="none")
         each = each + F.binary_cross_entropy_with_logits(logits[on][:, -1], b["stacked"][on], reduction="none")
         return (each * weight).sum() / weight.sum()
-    target = b["label"][:, None].expand(b["mask"].shape)
-    each, weight = F.cross_entropy(logits[b["mask"]], target[b["mask"]], reduction="none"), b["weight"][b["mask"]]
+    each, weight = F.cross_entropy(logits[b["mask"]], b["target"][b["mask"]], reduction="none"), b["weight"][b["mask"]]
     loss = (each * weight).sum() / weight.sum()
     if paths is not None:
         on = (b["later"] >= 0) & b["mask"][..., None]
         loss = loss + PATH_WEIGHT * F.cross_entropy(paths[on], b["later"][on])
+    if counts is not None:
+        on = b["trusted"]
+        weight = b["weight"][..., None].expand(on.shape)[on]
+        each = F.cross_entropy(counts[on], b["arrivals"][on], reduction="none")
+        loss = loss + COUNT_WEIGHT * (each * weight).sum() / weight.sum()
     return loss
 
 
 def mid_loss(model, s, rounds):
     prob, on = predict(model, s, rounds), np.isin(s.rows, rounds) & s.mid.numpy()
     if s.setup is None:
-        return float(-np.log(np.clip(prob[on, s.label.numpy()[s.rows[on]]], 1e-6, None)).mean())
+        return float(-np.log(np.clip(prob[on, s.target.numpy()[on]], 1e-6, None)).mean())
     i, site = np.nonzero(s.setup["real"] & (on & s.setup["known"])[:, None])
     right = prob[i, site, s.setup["counts"][i, site]]
     call = np.where(s.setup["stacked"][i, site], prob[i, site, -1], 1 - prob[i, site, -1])
@@ -322,7 +336,7 @@ def path_accuracy(model, s, rounds):
         mask, later = b["mask"].cpu().numpy(), b["later"].cpu().numpy()
         now = np.full(later.shape, -1)
         on_rows = np.isin(s.rows, idx)
-        place = np.empty(len(s.label), int)
+        place = np.empty(len(s.n), int)
         place[idx] = np.arange(len(idx))
         now[place[s.rows[on_rows]], s.steps[on_rows]] = s.now[on_rows]
         on = (later >= 0) & mask[..., None]
@@ -379,7 +393,8 @@ def main():
     scaler = torch.amp.GradScaler(device, enabled=device == "cuda")
     print(f"{path.stem}: {sum(p.numel() for p in model.parameters()):,} parameters on {device}, inputs {parts}", flush=True)
 
-    settings = {name: getattr(args, name) for name in ("model", "view", "seed", "epochs", "batch", "lr")} | {"parts": parts}
+    settings = {name: getattr(args, name) for name in ("model", "view", "seed", "epochs", "batch", "lr")}
+    settings |= {"parts": parts, "target": "show-up"}
     first, best = 0, math.inf
     if resume.exists() and not args.fresh:
         saved = torch.load(resume, map_location="cpu", weights_only=False)
@@ -435,10 +450,15 @@ def main():
     if s.setup:
         report(s.d, s.rows, s.setup, {path.stem: prob[..., :-1]}, {path.stem: prob[..., -1]}, path.with_suffix(".json"))
         return
-    results = {name: scores(s.d, prob, s.rows, name) for name in ("val", "test")}
+    counts = prob[:, 4:].reshape(-1, N_SITES, MOST + 1)
+    results = {name: scores(s.d, prob[:, :4], s.rows, name) for name in ("val", "test")}
     for name, table in results.items():
         print(f"\n{name}")
         show({path.stem: table})
+        if model.counts is not None:
+            print(f"\nattackers on each site in 10 s, mid-round, {name}")
+            table["counts"] = count_scores(s.d, counts, s.rows, name)
+            show_counts({path.stem: table["counts"]})
     if model.path_head:
         test = np.nonzero(split == 2)[0]
         print("\nattackers' whereabouts in 10 s, test: model {:.1%}, nobody moves {:.1%}, model on those who change "
