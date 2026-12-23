@@ -31,10 +31,14 @@ PISTOL_ROUNDS = (1, 13)
 CAST_FEATURES = ["x", "y", "aim_x", "aim_y"]
 MAX_CASTS = 12  # a state shows the model this many of the latest casts
 
-# Inputs added after the first version, each can be switched off to measure what it brings.
+# Changes since the first version, each can be switched off to measure what it brings.
 #   utility  the latest ability casts     sites  one token per site, scored with shared weights
 #   players  the players' own history     buys   buy type of both teams
-PARTS = ["utility", "sites", "players", "buys"]
+#   paths    also learn which site each attacker is heading to (an extra target, not an input)
+PARTS = ["utility", "sites", "players", "buys", "paths"]
+PATH_SECONDS = 10.0  # how far ahead an attacker's destination is read
+AT_SITE = 3000.0  # within this distance (cm) an attacker counts as at the site
+ELSEWHERE = 3  # destination class of an attacker at no site; 0, 1, 2 = A, B, C
 
 NO_PLANT = 3  # label of a round that ends without a plant; 0, 1, 2 = A, B, C
 CLASSES = ["A", "B", "C", "no plant"]

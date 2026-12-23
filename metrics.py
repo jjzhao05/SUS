@@ -22,8 +22,16 @@ def score(prob, label):
     return float((prob.argmax(1) == label).mean()), float(-np.log(p).mean())
 
 
+def calibration_error(prob, label, bins=10):
+    """Mean gap between how sure the model says it is of its first choice and how often it is right."""
+    sure, right = prob.max(1), prob.argmax(1) == label
+    group = np.minimum((sure * bins).astype(int), bins - 1)
+    return float(sum(abs(sure[group == g].sum() - right[group == g].sum()) for g in np.unique(group)) / len(label))
+
+
 def evaluate(prob, time, label, plant_time, maps):
-    """{bucket: (states, site accuracy, site log loss, four-way accuracy, four-way log loss)}.
+    """{bucket: (states, site accuracy, site log loss, four-way accuracy, four-way log loss,
+    site calibration error)}.
 
     maps holds each state's index into sorted(SITE_XY). Maps with three sites are harder to
     call than maps with two, so they are also scored apart.
@@ -35,12 +43,15 @@ def evaluate(prob, time, label, plant_time, maps):
     for clock in CLOCK:
         on = time == clock
         rows[f"{clock} s into the round"] = (int(on.sum()), *score(sites[on & planted], label[on & planted]),
-                                             *score(prob[on], label[on]))
+                                             *score(prob[on], label[on]),
+                                             calibration_error(sites[on & planted], label[on & planted]))
     for lo, hi in BEFORE:
         on = planted & (plant_time - time > lo) & (plant_time - time <= hi)
-        rows[f"{lo}-{hi} s before the plant"] = (int(on.sum()), *score(sites[on], label[on]), None, None)
+        rows[f"{lo}-{hi} s before the plant"] = (int(on.sum()), *score(sites[on], label[on]), None, None,
+                                                 calibration_error(sites[on], label[on]))
     for name, on in (("two-site maps", ~three), ("three-site maps", three), ("all states", np.ones(len(label), bool))):
-        rows[name] = (int(on.sum()), *score(sites[on & planted], label[on & planted]), *score(prob[on], label[on]))
+        rows[name] = (int(on.sum()), *score(sites[on & planted], label[on & planted]), *score(prob[on], label[on]),
+                      calibration_error(sites[on & planted], label[on & planted]))
     return rows
 
 
@@ -54,3 +65,5 @@ def show(tables):
             cells = [tables[n][bucket] for n in names]
             if cells[0][i] is not None:
                 print(f"{bucket:36s}" + "".join(f"{100 * c[i]:>12.1f} / {c[i + 1]:.3f}" for c in cells))
+    print(f"{'site odds off by, points on average':36s}"
+          + "".join(f"{100 * tables[n]['all states'][5]:>20.1f}" for n in names))

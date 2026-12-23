@@ -12,6 +12,8 @@ so one pass predicts at every state of the round. Instead of six paths, the outp
 P(A), P(B), P(C), P(no plant). The CS2 report found that ranking the options was the weak
 spot, so each site is an option with its own token, and one shared head scores them all:
 what the model learns about a site on Ascent also trains the sites of Haven and Lotus.
+The site is one decision of the whole team. A second output asks where each attacker will be
+in 10 s (at A, B, C or elsewhere), so the model also learns whose moves show the plan.
 
 Cast tokens take part in entity attention only, like the grenades of the CS2 model.
 
@@ -33,13 +35,29 @@ import torch.nn.functional as F
 
 from baselines import A, OUT, cast_toward, map_prior, player_tendency, recent_casts, scores, tendency
 from dataset import MAPS, NEVER, buy_types, load, site_table
-from features import BUYS, MAX_CASTS, N_SLOTS, N_STEPS, PARTS, SLOTS_PER_SIDE
+from features import (AT_SITE, BUYS, ELSEWHERE, MAX_CASTS, N_SLOTS, N_STEPS, PARTS, PATH_SECONDS, SLOTS_PER_SIDE,
+                      STEP_SECONDS)
 from metrics import show
 
 UNIT = 5000.0  # positions are fed in units of 50 m
 N_SITES = 3
+PATH_WEIGHT = 0.3  # of the attackers' destinations in the loss
 PLAYERS, ROUND, SITES = slice(0, N_SLOTS), N_SLOTS, slice(N_SLOTS + 1, N_SLOTS + 1 + N_SITES)
 TRACKS = N_SLOTS + 1 + N_SITES  # the tokens that get time attention
+
+
+def destinations(d, rows):
+    """[state, 5] where each attacker is now and PATH_SECONDS later, -1 if dead or the round is over by then."""
+    sites, exists = site_table()
+    m = d["round_map"][rows]
+    dist = np.linalg.norm(d["xy"][:, A, None] - sites[m][:, None], axis=-1)
+    dist = np.where(exists[m][:, None], dist, np.inf)
+    now = np.where(dist.min(2) < AT_SITE, dist.argmin(2), ELSEWHERE)
+    now = np.where(d["health"][:, A] > 0, now, -1)
+    ahead = np.arange(len(rows)) + int(PATH_SECONDS / STEP_SECONDS)
+    inside = ahead < (d["round_start"] + d["round_n"])[rows]
+    later = np.where(inside[:, None], now[np.minimum(ahead, len(rows) - 1)], -1)
+    return now, np.where(now >= 0, later, -1)
 
 
 class States:
@@ -114,6 +132,8 @@ class States:
                           n_cast=self.casts.shape[-1] + 1, n_agents=len(agents) + 1, n_abilities=len(abilities) + 1)
         self.maps, self.label = torch.from_numpy(m).long(), torch.from_numpy(d["round_label"]).long()
         self.exists = torch.from_numpy(exists[m])
+        self.now, later = destinations(d, rows)
+        self.later = torch.from_numpy(later)
         self.n, self.start = d["round_n"], d["round_start"]
         self.rows, self.steps = rows, np.arange(len(rows)) - d["round_start"][rows]
 
@@ -129,7 +149,7 @@ class States:
         states = self.start[idx][:, None] + np.minimum(np.arange(T), self.n[idx][:, None] - 1)
         out = {name: getattr(self, name)[states].float() for name in ("players", "game", "sites")}
         out |= {"mask": torch.from_numpy(mask), "agents": self.agents[idx], "maps": self.maps[idx],
-                "exists": self.exists[idx], "label": self.label[idx]}
+                "exists": self.exists[idx], "label": self.label[idx], "later": self.later[states]}
         if "utility" in self.parts:
             first = np.repeat(self.d["round_cast_start"][idx], T)
             cast, real = recent_casts(self.d, first, states.ravel())
@@ -164,7 +184,7 @@ class SiteTransformer(nn.Module):
     def __init__(self, n_player, n_game, n_site, n_cast, n_agents, n_abilities, parts=PARTS,
                  d=96, heads=4, blocks=3, dropout=0.15):
         super().__init__()
-        self.site_head = "sites" in parts
+        self.site_head, self.path_head = "sites" in parts, "paths" in parts
         self.player, self.game, self.site, self.cast = (mlp(n, d) for n in (n_player, n_game, n_site, n_cast))
         self.agent, self.ability = nn.Embedding(n_agents, d), nn.Embedding(n_abilities, d)
         self.map, self.side = nn.Embedding(len(MAPS), d), nn.Embedding(2, d)
@@ -180,9 +200,10 @@ class SiteTransformer(nn.Module):
         self.norm = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout))
         # Shared scoring: one number per site token and one for "no plant". Otherwise four from the round token.
         self.score, self.head = nn.Linear(d, 1), nn.Linear(d, 1 if self.site_head else 4)
+        self.path = nn.Linear(d, 4) if self.path_head else None
 
     def forward(self, b):
-        """Logits [round, step, 4]."""
+        """Site logits [round, step, 4] and each attacker's destination logits [round, step, 5, 4] (or None)."""
         B, T = b["players"].shape[:2]
         device = b["players"].device
         side = (torch.arange(N_SLOTS, device=device) >= SLOTS_PER_SIDE).long()
@@ -211,7 +232,8 @@ class SiteTransformer(nn.Module):
         if self.site_head:
             logits = torch.cat([self.score(x[:, :, SITES])[..., 0], logits], -1)
         allowed = F.pad(b["exists"], (0, 1), value=True)
-        return logits.masked_fill(~allowed[:, None], -1e4)
+        paths = self.path(x[:, :, A]).masked_fill(~allowed[:, None, None], -1e4) if self.path_head else None
+        return logits.masked_fill(~allowed[:, None], -1e4), paths
 
 
 def batches(s, rounds, size, device, shuffle=False):
@@ -232,15 +254,39 @@ def predict(model, s, rounds):
     model.eval()
     out = np.zeros((len(s.label), N_STEPS, 4), np.float32)
     for idx, b in batches(s, rounds, 256, next(model.parameters()).device):
-        p = model(b).softmax(-1).float().cpu().numpy()
+        p = model(b)[0].softmax(-1).float().cpu().numpy()
         out[idx, :p.shape[1]] = p
     return out[s.rows, s.steps]
 
 
 def loss_fn(model, b):
-    logits = model(b)
+    logits, paths = model(b)
     target = b["label"][:, None].expand(b["mask"].shape)
-    return F.cross_entropy(logits[b["mask"]], target[b["mask"]])
+    loss = F.cross_entropy(logits[b["mask"]], target[b["mask"]])
+    if paths is not None:
+        on = (b["later"] >= 0) & b["mask"][..., None]
+        loss = loss + PATH_WEIGHT * F.cross_entropy(paths[on], b["later"][on])
+    return loss
+
+
+@torch.no_grad()
+def path_accuracy(model, s, rounds):
+    """Share of right destinations 10 s ahead: the model, assuming nobody moves, and the model on those who do."""
+    model.eval()
+    right, still, moved = [], [], []
+    for idx, b in batches(s, rounds, 256, next(model.parameters()).device):
+        guess = model(b)[1].argmax(-1).cpu().numpy()
+        mask, later = b["mask"].cpu().numpy(), b["later"].cpu().numpy()
+        now = np.full(later.shape, -1)
+        on_rows = np.isin(s.rows, idx)
+        place = np.empty(len(s.label), int)
+        place[idx] = np.arange(len(idx))
+        now[place[s.rows[on_rows]], s.steps[on_rows]] = s.now[on_rows]
+        on = (later >= 0) & mask[..., None]
+        right.append((guess == later)[on])
+        still.append((now == later)[on])
+        moved.append((guess == later)[on & (now != later)])
+    return tuple(float(np.concatenate(x).mean()) for x in (right, still, moved))
 
 
 def main():
@@ -309,6 +355,10 @@ def main():
     for name, table in results.items():
         print(f"\n{name}")
         show({path.stem: table})
+    if model.path_head:
+        test = np.nonzero(split == 2)[0]
+        print("\nattackers' whereabouts in 10 s, test: model {:.1%}, nobody moves {:.1%}, model on those who change "
+              "place {:.1%}".format(*path_accuracy(model, s, test)))
     path.with_suffix(".json").write_text(json.dumps(results, indent=1))
 
 

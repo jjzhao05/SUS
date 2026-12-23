@@ -3,6 +3,7 @@
     first     the first version's inputs
     +utility  first + ability casts          +sites  first + shared site scoring
     +players  first + player tendencies      +buys   first + buy types
+    +paths    first + each attacker's destination as a second target
     all       everything
 
 The seeds show how much a score moves by chance; a change only counts if it moves the mean
@@ -51,7 +52,7 @@ def run(model, view, variant, seed, extra):
 def table(model, view, split):
     """Site accuracy and log loss, mean and spread over the seeds."""
     print(f"\n{model}, {view}, {split}: site accuracy % (+- sd over seeds) / log loss (+- sd)")
-    print(f"{'':26s}" + "".join(f"{v:>26s}" for v in VARIANTS))
+    print(f"{'':26s}" + "".join(f"{v:>28s}" for v in VARIANTS))
     for bucket in BUCKETS:
         cells = []
         for variant in VARIANTS:
@@ -62,7 +63,7 @@ def table(model, view, split):
                 continue
             (acc, loss), (acc_sd, loss_sd) = runs.mean(0), runs.std(0, ddof=1) if len(runs) > 1 else (0, 0)
             cells.append(f"{100 * acc:.1f} +-{100 * acc_sd:.1f} / {loss:.3f} +-{loss_sd:.3f}")
-        print(f"{bucket:26s}" + "".join(f"{c:>26s}" for c in cells))
+        print(f"{bucket:26s}" + "".join(f"{c:>28s}" for c in cells))
 
 
 def main():
@@ -78,8 +79,8 @@ def main():
     for model in args.model:
         for view in args.view:
             for variant in [] if args.show else VARIANTS:
-                if model == "gbm" and variant == "+sites":
-                    continue  # gradient boosting has no site tokens
+                if model == "gbm" and variant in ("+sites", "+paths"):
+                    continue  # these two only exist in the transformer
                 for seed in range(args.seeds):
                     run(model, view, variant, seed, extra)
             for split in ("val", "test") if args.test else ("val",):
