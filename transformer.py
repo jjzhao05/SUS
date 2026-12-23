@@ -10,17 +10,19 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from baselines import OUT, cast_toward, count_scores, map_prior, player_tendency, recent_casts, scores, tendency
-from dataset import A, D, MAPS, N_SITES, NEVER, arrivals, buy_types, load, mid_round, site_table
+from dataset import A, D, MAPS, N_SITES, NEVER, arrivals, buy_types, load, mid_round, rotations, site_table
 from features import (AT_SITE, BUYS, ELSEWHERE, FOCUS_WEIGHT, MAX_CASTS, MOST, N_SLOTS, N_STEPS, PARTS, PAST_ROUNDS, PATH_SECONDS,
                       SLOTS_PER_SIDE, STEP_SECONDS)
 from gru import SiteGRU
 from history import economy, past_rounds
 from metrics import show, show_counts
+from rotations import MOVERS, rotation_report
 from stacks import report, seen_this_game, setup_table
 
 UNIT = 5000.0
 PATH_WEIGHT = 0.3
 COUNT_WEIGHT = 0.3
+ROTATE_WEIGHT = 1.0
 VIEWS = ["full", "defenders", "attackers"]
 TEST_BATCHES = 20
 PLAYERS, ROUND, SITES = slice(0, N_SLOTS), N_SLOTS, slice(N_SLOTS + 1, N_SLOTS + 1 + N_SITES)
@@ -129,6 +131,7 @@ class States:
                           n_agents=len(agents) + 1, n_abilities=len(abilities) + 1)
         self.maps, self.target = torch.from_numpy(m).long(), torch.from_numpy(d["target"]).long()
         self.arrivals, self.trusted = (torch.from_numpy(x) for x in arrivals(d, rows))
+        self.rotating, self.sure = (torch.from_numpy(x) for x in rotations(d, rows, MOVERS[view]))
         self.exists = torch.from_numpy(exists[m])
         self.now, later = destinations(d, rows)
         self.later = torch.from_numpy(later)
@@ -157,6 +160,7 @@ class States:
         out |= {"mask": real_steps, "agents": self.agents[idx], "maps": self.maps[idx],
                 "exists": self.exists[idx], "target": self.target[states], "later": self.later[states],
                 "arrivals": self.arrivals[states].long(), "trusted": self.trusted[states] & real_steps[..., None],
+                "rotating": self.rotating[states].float(), "sure": self.sure[states] & real_steps[..., None],
                 "weight": torch.where(self.mid[states] & ("focus" in self.parts), FOCUS_WEIGHT, 1.0)}
         if self.past is not None:
             out |= {"past": self.past[idx], "past_real": self.past_real[idx]}
@@ -214,7 +218,7 @@ class SiteTransformer(nn.Module):
         self.norm = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout))
         self.score, self.head = nn.Linear(d, 1), nn.Linear(d, 1 if self.site_head else 4)
         self.path = nn.Linear(d, 4) if self.path_head else None
-        self.counts = nn.Linear(d, MOST + 2 if setup else MOST + 1) if self.site_head else None
+        self.counts = nn.Linear(d, MOST + 3 if setup else MOST + 2) if self.site_head else None
         self.past = mlp(n_past, d) if n_past else None
         self.ago = nn.Embedding(PAST_ROUNDS, d) if n_past else None
         if n_past:
@@ -277,17 +281,25 @@ def batches(s, rounds, size, device, shuffle=False):
 @torch.no_grad()
 def predict(model, s, rounds):
     model.eval()
-    out = np.zeros((len(s.n), N_STEPS, *((N_SITES, MOST + 2) if model.setup else (4 + N_SITES * (MOST + 1),))), np.float32)
+    out = np.zeros((len(s.n), N_STEPS, *((N_SITES, MOST + 3) if model.setup else (4 + N_SITES * (MOST + 2),))), np.float32)
     for idx, b in batches(s, rounds, 256, next(model.parameters()).device):
         logits, _, counts = model(b)
         logits = logits.float()
         if model.setup:
-            p = torch.cat([logits[..., :-1].softmax(-1), logits[..., -1:].sigmoid()], -1)
+            p = torch.cat([logits[..., :-2].softmax(-1), logits[..., -2:].sigmoid()], -1)
         else:
             p = logits.softmax(-1)
-            p = p if counts is None else torch.cat([p, counts.float().softmax(-1).flatten(2)], -1)
+            if counts is not None:
+                counts = counts.float()
+                p = torch.cat([p, torch.cat([counts[..., :-1].softmax(-1), counts[..., -1:].sigmoid()], -1).flatten(2)], -1)
         out[idx, :p.shape[1], ..., :p.shape[-1]] = p.cpu().numpy()
     return out[s.rows, s.steps]
+
+
+def rotation_loss(b, logits):
+    on = b["sure"]
+    weight = b["weight"][..., None].expand(on.shape)[on]
+    return (F.binary_cross_entropy_with_logits(logits[on], b["rotating"][on], reduction="none") * weight).sum() / weight.sum()
 
 
 def loss_fn(model, b):
@@ -295,9 +307,9 @@ def loss_fn(model, b):
     if model.setup:
         on = b["trusted"]
         weight = b["weight"][..., None].expand(on.shape)[on]
-        each = F.cross_entropy(logits[on][:, :-1], b["counts"][on], reduction="none")
-        each = each + F.binary_cross_entropy_with_logits(logits[on][:, -1], b["stacked"][on], reduction="none")
-        return (each * weight).sum() / weight.sum()
+        each = F.cross_entropy(logits[on][:, :-2], b["counts"][on], reduction="none")
+        each = each + F.binary_cross_entropy_with_logits(logits[on][:, -2], b["stacked"][on], reduction="none")
+        return (each * weight).sum() / weight.sum() + ROTATE_WEIGHT * rotation_loss(b, logits[..., -1])
     each, weight = F.cross_entropy(logits[b["mask"]], b["target"][b["mask"]], reduction="none"), b["weight"][b["mask"]]
     loss = (each * weight).sum() / weight.sum()
     if paths is not None:
@@ -306,19 +318,28 @@ def loss_fn(model, b):
     if counts is not None:
         on = b["trusted"]
         weight = b["weight"][..., None].expand(on.shape)[on]
-        each = F.cross_entropy(counts[on], b["arrivals"][on], reduction="none")
+        each = F.cross_entropy(counts[on][:, :-1], b["arrivals"][on], reduction="none")
         loss = loss + COUNT_WEIGHT * (each * weight).sum() / weight.sum()
+        loss = loss + ROTATE_WEIGHT * rotation_loss(b, counts[..., -1])
     return loss
+
+
+def rotation_odds(prob, setup):
+    return prob[..., -1] if setup else prob[:, 4:].reshape(len(prob), N_SITES, -1)[..., -1]
 
 
 def mid_loss(model, s, rounds):
     prob, on = predict(model, s, rounds), np.isin(s.rows, rounds) & s.mid.numpy()
+    sure, moved = s.sure.numpy()[on], s.rotating.numpy()[on]
+    rotating = rotation_odds(prob, model.setup)[on][sure]
+    rotating = np.where(moved[sure], rotating, 1 - rotating)
+    rotation = -np.log(np.clip(rotating, 1e-6, None)).mean() if s.setup or model.counts is not None else 0
     if s.setup is None:
-        return float(-np.log(np.clip(prob[on, s.target.numpy()[on]], 1e-6, None)).mean())
+        return float(-np.log(np.clip(prob[on, s.target.numpy()[on]], 1e-6, None)).mean() + rotation)
     i, site = np.nonzero(s.setup["real"] & (on & s.setup["known"])[:, None])
     right = prob[i, site, s.setup["counts"][i, site]]
-    call = np.where(s.setup["stacked"][i, site], prob[i, site, -1], 1 - prob[i, site, -1])
-    return float(-np.log(np.clip(right, 1e-6, None)).mean() - np.log(np.clip(call, 1e-6, None)).mean())
+    call = np.where(s.setup["stacked"][i, site], prob[i, site, -2], 1 - prob[i, site, -2])
+    return float(-np.log(np.clip(right, 1e-6, None)).mean() - np.log(np.clip(call, 1e-6, None)).mean() + rotation)
 
 
 def save(what, path):
@@ -394,7 +415,7 @@ def main():
     print(f"{path.stem}: {sum(p.numel() for p in model.parameters()):,} parameters on {device}, inputs {parts}", flush=True)
 
     settings = {name: getattr(args, name) for name in ("model", "view", "seed", "epochs", "batch", "lr")}
-    settings |= {"parts": parts, "target": "show-up"}
+    settings |= {"parts": parts, "target": "show-up and rotations"}
     first, best = 0, math.inf
     if resume.exists() and not args.fresh:
         saved = torch.load(resume, map_location="cpu", weights_only=False)
@@ -448,9 +469,11 @@ def main():
     prob = predict(model, s, np.arange(len(split)))
     np.save(path.with_name(f"{path.stem}_probs.npy"), prob)
     if s.setup:
-        report(s.d, s.rows, s.setup, {path.stem: prob[..., :-1]}, {path.stem: prob[..., -1]}, path.with_suffix(".json"))
+        report(s.d, s.rows, s.setup, {path.stem: prob[..., :-2]}, {path.stem: prob[..., -2]}, path.with_suffix(".json"))
+        rotation = rotation_report(s.d, s.rows, args.view, {path.stem: prob[..., -1]})
+        path.with_name(f"{path.stem}_rotations.json").write_text(json.dumps(rotation, indent=1))
         return
-    counts = prob[:, 4:].reshape(-1, N_SITES, MOST + 1)
+    counts = prob[:, 4:].reshape(len(prob), N_SITES, -1)[..., :-1]
     results = {name: scores(s.d, prob[:, :4], s.rows, name) for name in ("val", "test")}
     for name, table in results.items():
         print(f"\n{name}")
@@ -459,6 +482,8 @@ def main():
             print(f"\nattackers on each site in 10 s, mid-round, {name}")
             table["counts"] = count_scores(s.d, counts, s.rows, name)
             show_counts({path.stem: table["counts"]})
+    if model.counts is not None:
+        results["rotations"] = rotation_report(s.d, s.rows, args.view, {path.stem: rotation_odds(prob, False)})
     if model.path_head:
         test = np.nonzero(split == 2)[0]
         print("\nattackers' whereabouts in 10 s, test: model {:.1%}, nobody moves {:.1%}, model on those who change "
