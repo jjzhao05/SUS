@@ -262,8 +262,7 @@ def main():
     parser.add_argument("--without", choices=PARTS, nargs="+", default=[], help="inputs to leave out")
     parser.add_argument("--name", help="file name under data/models, default transformer_<view>")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--epochs", type=int, default=10)
-    parser.add_argument("--patience", type=int, default=3, help="stop after this many epochs without a better mid-round val loss")
+    parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--threads", type=int, help="CPU threads, default all")
@@ -290,7 +289,7 @@ def main():
     scaler = torch.amp.GradScaler(device, enabled=device == "cuda")
     print(f"{path.stem}: {sum(p.numel() for p in model.parameters()):,} parameters on {device}, inputs {parts}", flush=True)
 
-    best, since = math.inf, 0
+    best = math.inf
     for epoch in range(args.epochs):
         model.train()
         start, losses = time.perf_counter(), []
@@ -308,12 +307,9 @@ def main():
         val_loss = scores(s.d, predict(model, s, val), s.rows, "val")["mid-round, all states"][4]
         print(f"epoch {epoch + 1}: train {np.mean(losses):.3f}, mid-round val {val_loss:.3f}, "
               f"{time.perf_counter() - start:.0f}s", flush=True)
-        since += 1
         if val_loss < best:
-            best, since = val_loss, 0
+            best = val_loss
             torch.save(model.state_dict(), path)
-        if since >= args.patience:
-            break
 
     model.load_state_dict(torch.load(path, map_location=device))
     prob = predict(model, s, np.arange(len(split)))
