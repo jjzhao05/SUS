@@ -21,7 +21,7 @@ class SiteGRU(nn.Module):
         self.gru = nn.GRU(d, d, batch_first=True)
         self.norm = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout))
         self.head = None if setup else nn.Linear(d, N_SITES + 1)
-        self.counts = nn.Linear(d, N_SITES * (MOST + 2 if setup else MOST + 1))
+        self.counts = nn.Linear(d, N_SITES * (MOST + 3 if setup else MOST + 2))
         self.path = nn.Linear(d, SLOTS_PER_SIDE * (N_SITES + 1)) if self.path_head else None
 
     def forward(self, b):
