@@ -5,9 +5,9 @@ Every model gives P(A), P(B), P(C), P(no plant) for every state. Two questions a
     which site   only rounds with a plant, probabilities rescaled to the sites alone
     all four     every round, "no plant" included
 
-The rows that matter most are the mid-round ones: the lull after an engagement, when the
-attackers pick a site (dataset.mid_round). "as a lull starts" takes one state per lull, so
-long lulls do not count more.
+The rows that matter most are the mid-round ones: after first contact, before the
+attackers commit to a site (dataset.mid_round). "quiet moments" leaves out running fights, and
+"as it starts" takes one state per stretch, so long ones do not count more.
 
 The clock buckets take one state per round; "all states" weighs long rounds more.
 """
@@ -33,7 +33,7 @@ def calibration_error(prob, label, bins=10):
     return float(sum(abs(sure[group == g].sum() - right[group == g].sum()) for g in np.unique(group)) / len(label))
 
 
-def evaluate(prob, time, label, plant_time, maps, mid, opens):
+def evaluate(prob, time, label, plant_time, maps, mid, opens, quiet):
     """{bucket: (states, site accuracy, site log loss, four-way accuracy, four-way log loss,
     site calibration error)}.
 
@@ -54,7 +54,7 @@ def evaluate(prob, time, label, plant_time, maps, mid, opens):
         rows[f"{lo}-{hi} s before the plant"] = (int(on.sum()), *score(sites[on], label[on]), None, None,
                                                  calibration_error(sites[on], label[on]))
     left = np.where(planted, plant_time - time, np.inf)
-    groups = {"mid-round, as a lull starts": opens, "mid-round, all states": mid,
+    groups = {"mid-round, as it starts": opens, "mid-round, quiet moments": quiet, "mid-round, all states": mid,
               "mid-round, 10+ s before the plant": mid & planted & (left >= 10),
               "mid-round, two-site maps": mid & ~three, "mid-round, three-site maps": mid & three,
               "two-site maps": ~three, "three-site maps": three, "all states": np.ones(len(label), bool)}

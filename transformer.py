@@ -8,9 +8,10 @@ ability casts. Each block runs
     entity attention  all tokens of the same state
     feed-forward
 
-so one pass predicts at every state of the round. The mid-round lulls after an engagement are
-what the model is for: they weigh more in training, and val loss on them picks the epoch. Instead of six paths, the output is
-P(A), P(B), P(C), P(no plant). The CS2 report found that ranking the options was the weak
+so one pass predicts at every state of the round. Mid-round, from first contact
+until the attackers commit, is what the model is for: those states weigh more in training,
+and val loss on them picks the epoch. Instead of six paths, the output is P(A), P(B), P(C),
+P(no plant). The CS2 report found that ranking the options was the weak
 spot, so each site is an option with its own token, and one shared head scores them all:
 what the model learns about a site on Ascent also trains the sites of Haven and Lotus.
 The site is one decision of the whole team. A second output asks where each attacker will be

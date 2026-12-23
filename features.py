@@ -36,13 +36,17 @@ MAX_CASTS = 12  # a state shows the model this many of the latest casts
 #   players  the players' own history     buys   buy type of both teams
 #   paths    also learn which site each attacker is heading to (an extra target, not an input)
 #   lulls    how long ago and where the last fight was
-#   focus    mid-round states weigh more in training, see LULL_SECONDS
+#   focus    mid-round states weigh more in training, see COMMIT_DISTANCE
 PARTS = ["utility", "sites", "players", "buys", "paths", "lulls", "focus"]
 
-# Mid-round: the first kill has happened, both teams are alive, the spike is not down, and nobody
-# has traded damage for LULL_SECONDS. This is when the attackers regroup and pick a site. It only
-# looks back, so a live tool can tell that it is in one.
-LULL_SECONDS = 4.0
+# Mid-round runs from first contact (the teams have traded damage) until the attackers commit to a
+# site or plant. Guides describe it by those events, not by the clock: it begins "once the first
+# duel happens" and lasts until "the final commitment" (boosteria.org/guides/play-mid-round-cs2-
+# tactics-decision-making). What counts as committed is our choice: the spike and most of the living
+# attackers within COMMIT_DISTANCE (cm) of the same site. A team that backs off is mid-round again.
+# The model predicts all round long; this only says which moments weigh and score as mid-round.
+COMMIT_DISTANCE = 2500.0
+QUIET_SECONDS = 3.0  # a fight is over after this long without damage, the usual window for a trade kill
 FOCUS_WEIGHT = 3.0
 PATH_SECONDS = 10.0  # how far ahead an attacker's destination is read
 AT_SITE = 3000.0  # within this distance (cm) an attacker counts as at the site

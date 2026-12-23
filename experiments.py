@@ -31,7 +31,7 @@ from features import PARTS, ROOT
 
 RUNS = OUT / "experiments"
 VARIANTS = {"first": [], **{f"+{part}": [part] for part in PARTS}, "all": PARTS}
-BUCKETS = ["mid-round, as a lull starts", "mid-round, all states", "mid-round, 10+ s before the plant",
+BUCKETS = ["mid-round, as it starts", "mid-round, quiet moments", "mid-round, all states", "mid-round, 10+ s before the plant",
            "mid-round, two-site maps", "mid-round, three-site maps", "all states"]
 
 

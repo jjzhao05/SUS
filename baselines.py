@@ -191,9 +191,9 @@ def scores(d, prob, rows, split):
     """metrics.evaluate over the states of one split."""
     on = d["round_split"][rows] == list(SPLITS).index(split)
     r = rows[on]
-    mid, opens = mid_round(d)
+    mid, opens, quiet = mid_round(d)
     return evaluate(prob[on], d["time"][on], d["round_label"][r], d["round_plant_time"][r], d["round_map"][r],
-                    mid[on], opens[on])
+                    mid[on], opens[on], quiet[on])
 
 
 def main():

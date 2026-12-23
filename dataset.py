@@ -16,8 +16,8 @@ Series are split by date: the model is trained on older matches and tested on th
 
 import numpy as np
 
-from features import (BUYS, ECO_BELOW, FULL_FROM, K, LULL_SECONDS, N_SLOTS, N_STEPS, NO_PLANT, PISTOL_ROUNDS,
-                      PROCESSED_DIR, ROOT, SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
+from features import (BUYS, COMMIT_DISTANCE, ECO_BELOW, FULL_FROM, K, N_SLOTS, N_STEPS, NO_PLANT, PISTOL_ROUNDS,
+                      PROCESSED_DIR, QUIET_SECONDS, ROOT, SITE_XY, SLOTS_PER_SIDE, STEP_SECONDS)
 
 CACHE = ROOT / "data" / "states.npz"
 SPLITS = {"train": 0.75, "val": 0.10, "test": 0.15}  # shares of the series, oldest first
@@ -153,13 +153,22 @@ def load(rebuild=False):
 
 
 def mid_round(d):
-    """[state] whether it is mid-round (see features.LULL_SECONDS), and whether it opens such a lull."""
+    """Per state: is it mid-round (see features.COMMIT_DISTANCE), does it open such a stretch, and is it
+    a quiet moment of one, with no fight going on. Uses the true positions, whatever the model sees."""
+    rows = np.repeat(np.arange(len(d["round_n"])), d["round_n"])
+    sites, exists = site_table()
+    sites = np.where(exists[..., None], sites, np.inf)[d["round_map"][rows]]
     alive = d["health"] > 0
-    both = alive[:, :SLOTS_PER_SIDE].any(1) & alive[:, SLOTS_PER_SIDE:].any(1)
-    mid = d["killed"] & both & (d["since_fight"] >= LULL_SECONDS)
+    attackers = alive[:, :SLOTS_PER_SIDE]
+    near = np.linalg.norm(d["xy"][:, :SLOTS_PER_SIDE, None] - sites[:, None], axis=-1) < COMMIT_DISTANCE
+    most = (near & attackers[..., None]).sum(1) * 2 > attackers.sum(1)[:, None]
+    spike = np.linalg.norm(d["spike_xy"][:, None] - sites, axis=-1) < COMMIT_DISTANCE
+    committed = (most & spike).any(1)
+
+    mid = (d["since_fight"] < NEVER) & attackers.any(1) & alive[:, SLOTS_PER_SIDE:].any(1) & ~committed
     before = np.concatenate([[False], mid[:-1]])
     before[d["round_start"]] = False
-    return mid, mid & ~before
+    return mid, mid & ~before, mid & (d["since_fight"] >= QUIET_SECONDS)
 
 
 def buy_types(d):
