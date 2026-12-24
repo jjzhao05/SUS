@@ -1,6 +1,7 @@
 import argparse
 import csv
 import json
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 
 import numpy as np
@@ -13,6 +14,7 @@ from features import CLASSES, DATA_DIR, NOWHERE, ROOT, SITE_XY, SLOTS_PER_SIDE
 from landings import landings
 
 SAMPLES = ROOT / "data" / "samples"
+EXPORT = ROOT / "data" / "export"
 SIDES = ["attack", "defense"]
 FRESH_SECONDS = 2.0
 SAME_SHOT = 0.1
@@ -115,32 +117,19 @@ def abilities(d, r, side, spots, shown, base):
 def write(path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(content, separators=(",", ":")), encoding="utf-8")
-    print(f"{path.relative_to(ROOT)}: {path.stat().st_size / 1e3:.0f} KB")
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("team", help="team id from meta/teams.csv")
-    parser.add_argument("series", nargs="+")
-    args = parser.parse_args()
-    d = load()
-    spots, shown = landings(d)
-    names, people = team_names(), player_names()
-    scheduled = {s["series_id"]: s for s in table("val/series.csv")}
-    out = {"team": args.team, "name": "", "series": [], "players": {}, "rounds": [], "abilities": [], "operators": []}
-    maps = {}
-    for series in args.series:
-        rows = np.nonzero((d["round_series"] == series) & (d["round_teams"] == args.team).any(1))[0]
-        if not len(rows):
-            parser.error(f"team {args.team} has no rounds in series {series}")
-        found, bounds = read_operators(series)
-        maps |= bounds
-        other = str(next(t for t in d["round_teams"][rows[0]] if t != args.team))
-        out["name"] = names[series, args.team]
+def habits_of(d, team, series_ids, feeds, landed, names, people, scheduled):
+    spots, shown = landed
+    out = {"team": team, "name": "", "series": [], "players": {}, "rounds": [], "abilities": [], "operators": []}
+    for series in series_ids:
+        rows = np.nonzero((d["round_series"] == series) & (d["round_teams"] == team).any(1))[0]
+        other = str(next(t for t in d["round_teams"][rows[0]] if t != team))
+        out["name"] = names[series, team]
         out["series"].append({"id": series, "event": scheduled[series]["event"], "date": scheduled[series]["scheduled_start"][:10],
                               "opponent": other, "opponent_name": names[series, other]})
         for r in rows:
-            side = int(d["round_teams"][r][1] == args.team)
+            side = int(d["round_teams"][r][1] == team)
             base = {"round": round_id(d, r), "map": MAPS[d["round_map"][r]], "side": SIDES[side]}
             label, plant = d["round_label"][r], d["round_plant"][r]
             out["rounds"].append(base | {
@@ -150,11 +139,48 @@ def main():
             slots = range(side * SLOTS_PER_SIDE, (side + 1) * SLOTS_PER_SIDE)
             out["players"] |= {str(d["round_players"][r][p]): people[str(d["round_players"][r][p])] for p in slots}
             out["abilities"] += abilities(d, r, side, spots, shown, base)
-            out["operators"] += operators(d, r, side, found[str(d["round_game"][r]), int(d["round_number"][r])], base)
-    write(SAMPLES / "habits" / f"{args.team}.json", out)
-    write(SAMPLES / "maps.json", {m: {"sites": dict(zip(CLASSES, SITE_XY[m])), "bounds": bounds} for m, bounds in sorted(maps.items())})
-    print(f"{out['name']}: {len(out['rounds'])} rounds, {len(out['abilities'])} casts, {len(out['operators'])} operator entries, "
-          f"{sum(len(o['shots']) for o in out['operators'])} operator hits")
+            out["operators"] += operators(d, r, side, feeds[series][0][str(d["round_game"][r]), int(d["round_number"][r])], base)
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("team", nargs="?", help="team id from meta/teams.csv")
+    parser.add_argument("series", nargs="*")
+    parser.add_argument("--all", action="store_true", help="every team and series, into data/export")
+    parser.add_argument("--workers", type=int, default=4)
+    args = parser.parse_args()
+    if not args.all and not args.series:
+        parser.error("give a team id and series ids, or --all")
+    d = load()
+    folder = EXPORT if args.all else SAMPLES
+    scheduled = {s["series_id"]: s for s in table("val/series.csv")}
+    by_time = sorted(np.unique(d["round_series"]).tolist(), key=lambda s: scheduled[s]["scheduled_start"])
+    wanted = {}
+    for team in np.unique(d["round_teams"]).tolist() if args.all else [args.team]:
+        played = set(d["round_series"][(d["round_teams"] == team).any(1)].tolist())
+        wanted[team] = [s for s in by_time if s in played and (args.all or s in args.series)]
+        missing = set(args.series) - played
+        if missing:
+            parser.error(f"team {team} has no rounds in series {sorted(missing)}")
+    needed = sorted({s for each in wanted.values() for s in each})
+    with ProcessPoolExecutor(args.workers) as pool:
+        feeds = dict(zip(needed, pool.map(read_operators, needed, chunksize=4)))
+    print(f"read {len(feeds)} series", flush=True)
+    landed, names, people = landings(d), team_names(), player_names()
+    maps, index = {}, []
+    for _, bounds in feeds.values():
+        maps |= bounds
+    for team, series_ids in wanted.items():
+        out = habits_of(d, team, series_ids, feeds, landed, names, people, scheduled)
+        write(folder / "habits" / f"{team}.json", out)
+        index.append({"team": team, "name": out["name"], "series": len(out["series"]), "rounds": len(out["rounds"]),
+                      "maps": sorted({r["map"] for r in out["rounds"]}), "last_played": out["series"][-1]["date"]})
+        print(f"{out['name']}: {len(out['rounds'])} rounds, {len(out['abilities'])} casts, {len(out['operators'])} operator entries, "
+              f"{sum(len(o['shots']) for o in out['operators'])} operator hits")
+    write(folder / "maps.json", {m: {"sites": dict(zip(CLASSES, SITE_XY[m])), "bounds": bounds} for m, bounds in sorted(maps.items())})
+    if args.all:
+        write(folder / "teams.json", sorted(index, key=lambda t: t["name"].lower()))
 
 
 if __name__ == "__main__":
