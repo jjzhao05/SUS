@@ -1,8 +1,7 @@
-import { STRONG_CALL } from '../config.ts'
 import type { AbilityUse, MapInfo, Outcome, Replay, XY } from '../data/types.ts'
 import type { Projection } from '../lib/coords.ts'
 import { readable } from '../lib/names.ts'
-import { clock, evidence, favorite, frameAt, outcomesOf, signLabel, verdict, type Frame, type Reasons } from '../lib/replay.ts'
+import { clock, earlyCall, evidence, favorite, frameAt, indexAt, outcomesOf, signLabel, verdict, type Frame, type Reasons } from '../lib/replay.ts'
 import { HitMark } from './HabitMap.tsx'
 
 const points = (share: number) => Math.round(share * 100)
@@ -68,18 +67,18 @@ export function Roster({ replay, frame }: { replay: Replay; frame: Frame }) {
   )
 }
 
-export function SiteOdds({ replay, t }: { replay: Replay; t: number }) {
+export function SiteOdds({ replay, t, info }: { replay: Replay; t: number; info: MapInfo }) {
   const { odds } = frameAt(replay.snapshots, t)
   const outcomes = outcomesOf(replay.snapshots[0]!)
   const top = outcomes.reduce((a, b) => (odds[b]! > odds[a]! ? b : a))
-  const strong = top !== 'nowhere' && points(odds[top]!) >= points(STRONG_CALL)
+  const early = earlyCall(replay.snapshots[indexAt(replay.snapshots, t)]!, replay.players, info)
   return (
     <section className="card card-dark" aria-labelledby="odds-title">
       <div className="odds-head">
         <h2 id="odds-title" className="card-title">
           Where next?
         </h2>
-        {strong && <span className="strong-call">Strong call: {top}</span>}
+        {early && <span className="early-call">Early call: {early}</span>}
       </div>
       <ul className="odds">
         {outcomes.map((outcome) => (

@@ -332,7 +332,7 @@ function Player({ replay, info, shapes, casts }: PlayerProps) {
         </section>
 
         <div className="side">
-          <SiteOdds replay={replay} t={t} />
+          <SiteOdds replay={replay} t={t} info={info} />
           {finished && !playing && <Result replay={replay} />}
           <section className="card replay-why" aria-live="polite" hidden={playing && !shownJump}>
             {shownJump && jumpReasons && (

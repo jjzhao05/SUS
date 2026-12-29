@@ -1,4 +1,4 @@
-import { JUMP, REASONS } from '../config.ts'
+import { EARLY_CALL, JUMP, REASONS } from '../config.ts'
 import type { AbilityUse, MapInfo, Outcome, Replay, SiteName, Snapshot, XY } from '../data/types.ts'
 import { kindOf } from './abilities.ts'
 import { realign } from './callouts.ts'
@@ -29,6 +29,16 @@ const sitesOf = (snapshot: Snapshot) => outcomesOf(snapshot).filter((o): o is Si
 
 export const favorite = (snapshot: Snapshot): Outcome =>
   outcomesOf(snapshot).reduce((a, b) => (snapshot.odds[b]! > snapshot.odds[a]! ? b : a))
+
+export function earlyCall(snapshot: Snapshot, players: Replay['players'], info: MapInfo): SiteName | null {
+  const site = favorite(snapshot)
+  if (site === 'nowhere' || Math.round(snapshot.odds[site]! * 100) < EARLY_CALL.odds * 100) return null
+  const target = info.sites[site]
+  const attackers = snapshot.xy.filter((_, p) => players[p]?.side === 'attack' && snapshot.health[p]! > 0)
+  if (!target || attackers.length === 0) return null
+  const near = attackers.filter((xy) => distance(xy, target) < EARLY_CALL.near).length
+  return near * 2 > attackers.length ? null : site
+}
 
 export function clock(seconds: number): string {
   const whole = Math.floor(seconds)

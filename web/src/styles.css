@@ -1288,7 +1288,7 @@ a.step:hover {
   gap: 4px 12px;
   min-height: 30px;
 }
-.strong-call {
+.early-call {
   padding: 3px 8px;
   background: var(--coral);
   color: var(--ink);

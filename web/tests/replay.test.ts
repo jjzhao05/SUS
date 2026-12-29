@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Odds, Replay, Snapshot, XY } from '../src/data/types.ts'
-import { SIGN_LABEL, clock, evidence, findJumps, frameAt, nearest, reasonsBetween, reasonsNow, verdict, withEveryReason } from '../src/lib/replay.ts'
+import { SIGN_LABEL, clock, earlyCall, evidence, findJumps, frameAt, nearest, reasonsBetween, reasonsNow, verdict, withEveryReason } from '../src/lib/replay.ts'
 import { round, use } from './fixtures.ts'
 
 const SIGNS = Object.keys(SIGN_LABEL)
@@ -126,5 +126,19 @@ describe('the result', () => {
   it('counts right picks and when they became right for good', () => {
     expect(verdict([moment(0, 0.2), moment(2, 0.7), moment(4, 0.2)])).toEqual({ right: 2, total: 3, since: 4 })
     expect(verdict([moment(0, 0.2), moment(2, 0.7)]).since).toBeNull()
+  })
+})
+
+describe('early calls', () => {
+  const info = { sites: { A: [0, 0] as XY, B: [9000, 0] as XY }, bounds: { min: { x: 0, y: 0 }, max: { x: 1, y: 1 } } }
+  const { players } = replay([])
+  const call = (a: number, x: number, health = 100) =>
+    earlyCall(moment(0, a, { xy: [[x, 0], [0, 0]], health: [health, 100] }), players, info)
+
+  it('needs high odds and attackers away from the site', () => {
+    expect(call(0.8, 5000)).toBe('A')
+    expect(call(0.78, 5000)).toBeNull()
+    expect(call(0.8, 1000)).toBeNull()
+    expect(call(0.8, 5000, 0)).toBeNull()
   })
 })
