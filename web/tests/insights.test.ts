@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { ExtrasFile, Round, XY } from '../src/data/types.ts'
+import type { ExtrasFile, LeagueFile, Round, XY } from '../src/data/types.ts'
 import { isAimed, kindOf } from '../src/lib/abilities.ts'
+import { backtest } from '../src/lib/backtest.ts'
 import { withExtras, type TeamFile } from '../src/lib/extras.ts'
 import { kindsIn, selectSample, settings } from '../src/lib/filters.ts'
+import { openLeague, standsOut } from '../src/lib/league.ts'
 import { operatorHits } from '../src/lib/marks.ts'
-import { carriers, carriersByMatch, counters, holdTimes, roundsOf, siteResults, timeline, usedTogether } from '../src/lib/outcomes.ts'
+import { carriers, carriersByMatch, counters, forwardRounds, holdTimes, roundsOf, siteResults, timeline, usedTogether } from '../src/lib/outcomes.ts'
 import { DEFAULTS, parseParams, toSearch } from '../src/lib/params.ts'
 import { sidePlan } from '../src/lib/plan.ts'
 import { hold, madeUpHabits, round, use } from './fixtures.ts'
@@ -137,5 +139,62 @@ describe('links to the new filters', () => {
     const ability = { ...DEFAULTS, kind: 'traps' as const, when: 'before' as const, spot: 1 }
     expect(parseParams(new URLSearchParams(toSearch(ability)))).toEqual(ability)
     expect(parseParams(new URLSearchParams('kind=x&when=y&time=z&spot=9'))).toEqual(DEFAULTS)
+  })
+})
+
+describe('comparing with other teams', () => {
+  // Team 1 is ours. Team 2 has three defense rounds, and one on attack.
+  const file: LeagueFile = {
+    version: 1,
+    teams: ['1', '2'],
+    rounds: [[0, 1, 0, 1], [1, 1, 0, 1], [1, 1, 0, 0], [1, 1, -1, 1], [1, 0, 1, 1]],
+    abilities: ['trapwire', 'paranoia'],
+    uses: [0, 0, 0, 0, 0, 1, 0, 0, 50, 0, 1, 0, 0, 60, 0, 2, 0, 1, 900, 0, 3, 1, 1, 0, 0, 4, 0, 0, 0, 0],
+    operator: [1, 4, 0, 0, 1, 30, 900, 0, 2, 4, 900, 0, 0, 4, 0, 0],
+    odin: [],
+    ground: { step: 500, cells: [[0, 0, 0], [18, 0, 1]] },
+  }
+  const league = openLeague(file, '1')
+  const query = { side: 'defense' as const, ability: null, kind: 'traps' as const, when: 'all' as const }
+  it('counts rounds of other teams on the same side, out of rounds with that ability', () => {
+    expect(league.abilityAt(query, spot)).toEqual({ part: 1, whole: 2 })
+    expect(league.abilityAt({ ...query, when: 'before' }, spot)).toEqual({ part: 1, whole: 1 })
+    expect(league.abilityAt({ ...query, side: 'both' }, spot)).toEqual({ part: 2, whole: 3 })
+    expect(league.abilityAt({ ...query, kind: 'all', ability: 'paranoia' }, spot)).toEqual({ part: 1, whole: 1 })
+  })
+  it('compares weapons and sites', () => {
+    expect(league.weaponAt('operator', 'defense', 'all', spot)).toEqual({ part: 1, whole: 2 })
+    expect(league.weaponAt('operator', 'defense', '20-40', spot)).toEqual({ part: 0, whole: 1 })
+    expect(league.weaponForward('operator')).toEqual({ part: 2, whole: 2 })
+    expect(league.sites('defense', 'A')).toEqual({ attacked: { part: 2, whole: 2 }, won: { part: 1, whole: 2 } })
+  })
+  it('knows whose ground a place is, and when it is unknown', () => {
+    expect([[10, 10], [9100, 10], [-900, 0]].map((xy) => league.isForward(xy as XY))).toEqual([false, true, null])
+    const entries = [hold(r1, 'p1', { positions: [[0, 0, 0], [9, 9100, 0]] }), hold(r2, 'p1', { positions: [[0, 0, 0]] })]
+    expect(forwardRounds(entries, league.isForward)).toEqual({ part: 1, whole: 2 })
+  })
+  it('only calls clear differences unusual', () => {
+    const bar = { gap: 0.15, certainty: 4 }
+    expect(standsOut({ part: 40, whole: 50 }, { part: 300, whole: 1000 }, bar)).toBe(true)
+    expect(standsOut({ part: 3, whole: 5 }, { part: 300, whole: 1000 }, bar)).toBe(false)
+    expect(standsOut({ part: 0, whole: 0 }, { part: 300, whole: 1000 }, bar)).toBe(false)
+  })
+})
+
+describe('backtest', () => {
+  const near: XY = [100, 100]
+  const far: XY = [9000, 9000]
+  const rounds = ['1', '2'].flatMap((s) => Array.from({ length: 6 }, (_, i) => round(s, 'beta', i, 'defense')))
+  // Earlier they always used the first place. In the latest match only twice.
+  const abilities = rounds.map((r) => use(r, 'p1', 'cypher', 'trapwire', { cast_xy: r.series === '1' || r.number < 2 ? near : far }))
+  const habits = { ...madeUpHabits(), rounds, abilities }
+  it('finds spots without the latest match, then checks them in it', () => {
+    const found = backtest(habits, rounds)!
+    expect(found.match.id).toBe('2')
+    expect(found.results).toMatchObject([{ side: 'defense', kind: 'traps', before: { part: 6, whole: 6 }, latest: { part: 2, whole: 6 } }])
+  })
+  it('needs an earlier match and enough rounds', () => {
+    expect(backtest(habits, rounds.slice(0, 6))).toBeNull()
+    expect(backtest(habits, rounds.slice(0, 9))).toBeNull()
   })
 })

@@ -105,6 +105,22 @@ export interface ExtrasFile {
   ][]
 }
 
+/** Written by scripts/build-league.ts, one file per map. Long lists are flat to keep the files small. Positions are in tens of units. */
+export interface LeagueFile {
+  version: 1
+  teams: string[]
+  /** Side is 0 for attack and 1 for defense. Site is 0 to 2 for A to C, or -1. */
+  rounds: [team: number, side: 0 | 1, site: number, won: 0 | 1][]
+  abilities: string[]
+  /** Five numbers per use: round, ability, phase (0 before, 1 during, 2 after), x, y. */
+  uses: number[]
+  /** Four numbers per position: round, seconds, x, y. */
+  operator: number[]
+  odin: number[]
+  /** Squares of the map, and whether attackers (1) or defenders (0) are there more early in a round. */
+  ground: { step: number; cells: [x: number, y: number, forward: 0 | 1][] }
+}
+
 export interface Habits {
   team: string
   name: string

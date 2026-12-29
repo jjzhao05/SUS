@@ -29,4 +29,9 @@ export const PLAN_GAP = 0.1
 /** How far apart wins and losses must be before an ability is named, in standard errors. Many abilities are compared, so chance alone passes a low bar. */
 export const PLAN_CERTAINTY = 2.6
 
+/** A habit is only called unusual when it differs from other teams by this much, and is this many standard errors away. */
+export const UNUSUAL = { gap: 0.15, certainty: 4 }
+/** Other teams need this many rounds with an ability before it is compared. */
+export const LEAGUE_ROUNDS = 50
+
 export const RECENT_LIMIT = 4

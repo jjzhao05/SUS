@@ -4,7 +4,7 @@ Scouting reports for VALORANT coaches, for Category 1 of the hackathon. It combi
 
 1. **Opponent:** pick a team, a map and how many matches to use. Cloud9 and Cloud9 GC are one click away, to scout ourselves.
 2. **Habits:** maps of where they use abilities, the Operator and the Odin, with traps first. The rounds behind the numbers are listed at the bottom.
-3. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It prints on one sheet.
+3. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It shows what sets the team apart from all others, and whether their habits held in their latest match. It prints on two pages.
 
 What each view answers:
 
@@ -14,6 +14,9 @@ What each view answers:
 | What happens in rounds with traps in that spot? | Click a top spot |
 | Where does their Operator hold, and when? | Habits, Operator, "When they're there" |
 | Does the Operator move between players? | Habits, Operator, "Operator by match" |
+| Is this normal, or just them? | "Other teams" next to every top spot |
+| Does their Operator play forward? | Habits, Operator, Defense, "Plays forward" |
+| Do these habits last? | Game plan, "Did it hold in their last match?" |
 | Which rounds is this based on? | "Rounds" at the bottom of Habits |
 | Where are they weakest? | Game plan |
 
@@ -28,6 +31,7 @@ cd web
 npm install
 npm run maps
 npm run events
+npm run league
 npm run dev
 ```
 
@@ -51,9 +55,17 @@ This writes `teams.json`, `maps.json` and `habits/<team id>.json`.
 
 4. From `web/`, run `npm run events`. It takes about a minute and reads what the Python export leaves out from the match events: traps placed before the round, abilities and Operator hits after the plant, the Odin, patches, agents, and where players stood when an Operator hit them. It writes `data/export/extras/` and `data/export/operator-targets.json`. Without them the app still works, with fewer filters.
 
+5. From `web/`, run `npm run league`. It joins all teams into one file per map in `data/export/league/`, so a team can be compared with the others. Run it after step 4.
+
+## Make the online demo
+
+`npm run demo` puts the app and its data in `data/demo/`, ready for a static host. It uploads nothing. To try it: `npx vite preview --outDir ../data/demo`.
+
+The folder only has files made by our own scripts. The organizers allow showing those in a demo, but not GRID's original files. Links like `/habits` need to open `index.html`; the folder has the setting for Vercel.
+
 ## The data is licensed
 
-- Never commit, upload or publish anything from `data/`, or anything made from it. That includes screenshots, map shapes and test fixtures.
+- Never commit anything from `data/`, and never put GRID's original files online.
 - The dev server reads the files from `data/export/` and only accepts connections from this computer.
 - `npm run build` never includes match data, so a build on its own shows "Data not found".
 - Tests use made-up data only.
@@ -65,6 +77,9 @@ This writes `teams.json`, `maps.json` and `habits/<team id>.json`.
 | `npm run dev` | Runs the app with the data |
 | `npm run maps` | Builds the map shapes |
 | `npm run events` | Adds setups, after-plant data, the Odin, patches and agents |
+| `npm run league` | Joins all teams, to compare one with the rest |
+| `npm run backtest` | Checks for every team whether earlier habits came back in the next match |
+| `npm run demo` | Builds the online demo into `data/demo/` |
 | `npm test` | Runs the tests |
 | `npm run typecheck` | Checks types |
 | `npm run build` | Checks types and builds to `web/dist` |
@@ -77,6 +92,8 @@ This writes `teams.json`, `maps.json` and `habits/<team id>.json`.
 - `src/lib/abilities.ts`: which abilities are traps, recon, smokes, stall or flashes
 - `src/lib/extras.ts`: joins the two data files of a team
 - `src/lib/outcomes.ts`: win rates, sites, time windows and who carries a weapon
+- `src/lib/league.ts`: compares a team with all others
+- `src/lib/backtest.ts`: checks habits against the latest match
 - `src/lib/plan.ts`: the suggestions in the game plan
 - `src/lib/coords.ts`: the one function that turns game positions into screen positions
 - `src/lib/callouts.ts`: location names, from the public list at valorant-api.com
@@ -95,10 +112,14 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **Positions:** always where the player stood. The match data doesn't say where an ability landed, so the app doesn't guess.
 - **Weapon positions:** from the start of the round to the plant, for players who started the round with the weapon. Hits and kills cover the whole round.
 - **When they're there:** out of the rounds in which someone with the weapon was alive in that part of the round, how many had them at that spot.
+- **Other teams:** the same spot, side and ability, for every other team in the data on that map. The share is out of rounds in which the ability was used at all, so teams with other agents don't lower it. It includes all their matches and patches.
+- **What sets them apart:** at least 15 points and 4 standard errors above the other teams.
+- **Plays forward:** each part of the map counts as attackers' ground if more attackers than defenders are there in the first 30 seconds, over all matches. A round counts when a defender takes the weapon there at any time before the plant.
+- **Did it hold in their last match:** top spots are found without the latest match and then counted in it. Over all teams with their last five matches per map, the spots came back in 44% of rounds, and other teams were at the same spots in 35%.
 - **Usual:** all rounds of the same team, map, side and matches.
 - **Game plan:** a site is only suggested with at least 5 rounds and a 10 point difference. An ability is only named when losses and wins differ by 2.6 standard errors. It shows that the two go together, not that one causes the other. The limits are in `src/config.ts`.
 - **Last 5:** the five most recent matches in which the team played that map.
-- **Top spots:** the busiest circles on the map that don't overlap. Each is named after the closest location name in the game.
+- **Top spots:** the busiest circles on the map that don't overlap. Each round counts once per spot. Each is named after the closest location name in the game.
 - **Heatmap:** each use spreads out as a soft dot, and colors compare every place with the busiest one. Point at the map to count what is within 500 units.
 - **Operator heatmap:** each player counts once per round in the same place. The spot list counts each round once per spot.
 - **Operator hits:** only shots that hit someone, with a line from the shooter to that player. A few hits with a recorded position far off the map are left out. The data has no misses. The Odin only shows kills.

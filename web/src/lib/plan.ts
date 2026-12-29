@@ -1,10 +1,11 @@
-import { PLAN_CERTAINTY, PLAN_GAP, PLAN_ROUNDS } from '../config.ts'
+import { LEAGUE_ROUNDS, PLAN_CERTAINTY, PLAN_GAP, PLAN_ROUNDS, UNUSUAL } from '../config.ts'
 import type { AbilityUse, Habits, OperatorEntry, Round, Side, SiteName } from '../data/types.ts'
 import { kindOf, KINDS, type Kind } from './abilities.ts'
 import { inRounds } from './filters.ts'
-import { castMarks, operatorRoundMarks, operatorRounds } from './marks.ts'
+import { standsOut, type League } from './league.ts'
+import { operatorRoundMarks, operatorRounds, roundMarks } from './marks.ts'
 import { readable } from './names.ts'
-import { counters, holdTimes, inSpot, rate, roundsOf, siteResults, WINDOWS, type SiteResult } from './outcomes.ts'
+import { counters, holdTimes, inSpot, rate, roundsOf, siteResults, WINDOWS, type Share, type SiteResult } from './outcomes.ts'
 import type { ReportParams } from './params.ts'
 import { describeSpot, PLAYER_SPOT, topSpots, type Spot } from './spots.ts'
 import { outOf, percent } from './stats.ts'
@@ -25,6 +26,15 @@ export interface KindRow {
   place: string
   /** Rounds with this kind of ability used from there. */
   rounds: number
+  /** Rounds with this kind of ability anywhere. */
+  whole: number
+}
+
+export interface Unusual {
+  ability: string
+  place: string
+  mine: Share
+  others: Share
 }
 
 export interface SidePlan {
@@ -32,6 +42,8 @@ export interface SidePlan {
   rounds: Round[]
   sites: SiteResult[]
   suggestions: Suggestion[]
+  /** What this team does clearly more than others. */
+  unusual: Unusual[]
   kinds: KindRow[]
   /** What the map shows: traps on defense, smokes on attack, or the first kind they do use. */
   shown: { kind: Kind; uses: AbilityUse[]; spots: Spot[] } | null
@@ -72,15 +84,34 @@ function weaponTip(entries: OperatorEntry[], map: string, side: Side): Suggestio
   ]
 }
 
-export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Side, siteNames: SiteName[]): SidePlan {
+/** The top spot of each ability, where it is used from there much more often than by other teams. */
+function unusual(uses: AbilityUse[], rounds: Round[], map: string, side: Side, league: League, limit = 3): Unusual[] {
+  return [...Map.groupBy(uses.filter((u) => kindOf(u.ability) !== 'other'), (u) => u.ability)]
+    .flatMap(([ability, mine]): Unusual[] => {
+      const whole = roundsOf(mine, rounds).length
+      const [spot] = whole >= PLAN_ROUNDS ? topSpots(roundMarks(mine), PLAYER_SPOT, 1) : []
+      if (!spot) return []
+      const others = league.abilityAt({ side, ability, kind: 'all', when: 'all' }, spot)
+      const share = { part: spot.count, whole }
+      return others.whole >= LEAGUE_ROUNDS && standsOut(share, others, UNUSUAL) ? [{ ability, place: describeSpot(spot.xy, map), mine: share, others }] : []
+    })
+    .sort((a, b) => rate(b.mine) - rate(b.others) - (rate(a.mine) - rate(a.others)))
+    .slice(0, limit)
+}
+
+export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Side, siteNames: SiteName[], league: League | null = null): SidePlan {
   const mine = rounds.filter((r) => r.side === side)
   const uses = inRounds(habits.abilities, mine)
   const sites = siteResults(mine, siteNames)
   const suggestions: Suggestion[] = []
+  const othersWin = (site: SiteName) => {
+    const won = league?.sites(side, site).won
+    return won && won.whole >= LEAGUE_ROUNDS ? ` Other teams win ${percent(won.part, won.whole)} there.` : ''
+  }
 
   const found = KINDS.filter((k) => k !== 'other').flatMap((kind) => {
     const ofKind = uses.filter((u) => kindOf(u.ability) === kind)
-    const spots = topSpots(castMarks(ofKind), PLAYER_SPOT)
+    const spots = topSpots(roundMarks(ofKind), PLAYER_SPOT)
     if (!spots[0]) return []
     const there = ofKind.filter((u) => inSpot(spots[0]!, u.cast_xy))
     const row: KindRow = {
@@ -88,6 +119,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
       ability: mostCommon(there.map((u) => u.ability)),
       place: describeSpot(spots[0].xy, map),
       rounds: roundsOf(there, mine).length,
+      whole: roundsOf(ofKind, mine).length,
     }
     return [{ row, uses: ofKind, spots }]
   })
@@ -97,7 +129,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
     if (weak) {
       suggestions.push({
         text: `Attack ${weak.site.site}`,
-        evidence: `They won ${share(weak.site.won.part, weak.site.won.whole)} there and ${percent(weak.rest.part, weak.rest.whole)} elsewhere.`,
+        evidence: `They won ${share(weak.site.won.part, weak.site.won.whole)} there and ${percent(weak.rest.part, weak.rest.whole)} elsewhere.${othersWin(weak.site.site)}`,
         link: null,
       })
     }
@@ -105,7 +137,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
     if (traps && traps.rounds >= PLAN_ROUNDS) {
       suggestions.push({
         text: `Clear traps near ${traps.place}`,
-        evidence: `Placed from there in ${share(traps.rounds, mine.length)}, most often ${readable(traps.ability)}.`,
+        evidence: `Placed from there in ${outOf(traps.rounds, traps.whole)} rounds with traps (${percent(traps.rounds, traps.whole)}), most often ${readable(traps.ability)}.`,
         link: { view: 'abilities', kind: 'traps', side, spot: 1 },
       })
     }
@@ -122,7 +154,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
     if (strong) {
       suggestions.push({
         text: `Strengthen ${strong.site.site}`,
-        evidence: `They won ${share(strong.site.won.part, strong.site.won.whole)} there and ${percent(strong.rest.part, strong.rest.whole)} elsewhere.`,
+        evidence: `They won ${share(strong.site.won.part, strong.site.won.whole)} there and ${percent(strong.rest.part, strong.rest.whole)} elsewhere.${othersWin(strong.site.site)}`,
         link: null,
       })
     }
@@ -142,6 +174,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
     rounds: mine,
     sites,
     suggestions,
+    unusual: league ? unusual(uses, mine, map, side, league) : [],
     kinds: found.map((f) => f.row),
     shown: wanted ? { kind: wanted.row.kind, uses: wanted.uses, spots: wanted.spots } : null,
   }

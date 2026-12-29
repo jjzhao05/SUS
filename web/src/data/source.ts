@@ -1,9 +1,11 @@
 import { withExtras, type TeamFile } from '../lib/extras.ts'
-import type { ExtrasFile, Habits, MapShapesFile, MapsFile, OperatorTargetsFile, Team } from './types.ts'
+import type { ExtrasFile, Habits, LeagueFile, MapShapesFile, MapsFile, OperatorTargetsFile, Team } from './types.ts'
 
 /** The only place that knows where data comes from. */
 const BASE = '/data'
 const TEAMS_KEPT = 4
+/** The demo has compressed files, made by scripts/build-demo.ts. */
+const PACKED = import.meta.env.MODE === 'demo'
 
 export type DataErrorKind = 'missing' | 'network' | 'invalid'
 
@@ -18,18 +20,20 @@ export class DataError extends Error {
 async function readJson(path: string): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(`${BASE}/${path}`)
+    response = await fetch(`${BASE}/${path}${PACKED ? '.bin' : ''}`)
   } catch {
     throw new DataError('network', `Could not reach the data server for ${path}.`)
   }
   // A static host may answer a missing file with the app's HTML page.
-  const isJson = response.headers.get('content-type')?.includes('json')
+  const type = response.headers.get('content-type')
+  const isJson = PACKED ? !type?.includes('html') : type?.includes('json')
   // Closes the connection when the answer won't be read.
   if (!response.ok || !isJson) void response.body?.cancel()
   if (response.status === 404 || (response.ok && !isJson)) throw new DataError('missing', `${path} was not found.`)
   if (!response.ok) throw new DataError('network', `${path} answered with status ${response.status}.`)
   try {
-    return await response.json()
+    if (!PACKED) return await response.json()
+    return await new Response(response.body!.pipeThrough(new DecompressionStream('gzip'))).json()
   } catch {
     throw new DataError('invalid', `${path} could not be read.`)
   }
@@ -75,6 +79,13 @@ export const loadOperatorTargets = () =>
       throw error
     },
   )
+
+/** Null when the file has not been generated yet. */
+export const loadLeague = (map: string) =>
+  load<LeagueFile>(`league/${map}.json`, (v) => isRecord(v) && v.version === 1 && Array.isArray(v.uses)).catch((error: unknown) => {
+    if (error instanceof DataError && error.kind === 'missing') return null
+    throw error
+  })
 
 /** Null when the file has not been generated yet. */
 const loadExtras = (teamId: string) =>

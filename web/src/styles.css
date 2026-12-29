@@ -1035,6 +1035,45 @@ a.step:hover {
   display: block;
   font-size: 12px;
 }
+.spot-others {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 14px;
+}
+.spot-others[data-unusual] {
+  color: inherit;
+  font-weight: 600;
+}
+.forward {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-top: 8px;
+}
+.forward strong {
+  font-size: 22px;
+}
+.forward > :last-child {
+  margin-left: auto;
+}
+.check-card {
+  margin-top: 16px;
+}
+.check-card .scroll {
+  max-height: none;
+}
+@media (max-width: 600px) {
+  .check-card table {
+    font-size: 13px;
+  }
+  .check-card :is(th, td) {
+    padding-right: 5px;
+  }
+  .check-card td small {
+    display: block;
+  }
+}
 .timeline {
   display: grid;
   grid-template-columns: repeat(10, 1fr);
@@ -1236,8 +1275,8 @@ a.step:hover {
 :root[data-theme='dark'] .spots button[aria-pressed='true'] {
   background: var(--steel-dark);
 }
-:root[data-theme='dark'] .spots button:hover .muted,
-:root[data-theme='dark'] .spots button[aria-pressed='true'] .muted {
+:root[data-theme='dark'] .spots button:hover :is(.muted, .spot-others),
+:root[data-theme='dark'] .spots button[aria-pressed='true'] :is(.muted, .spot-others) {
   color: var(--white);
 }
 :root[data-theme='dark'] .plan textarea {
@@ -1493,6 +1532,7 @@ a.step:hover {
   .plain-table,
   .plain-table thead th,
   .plan-title p,
+  .check-card p,
   .plan-side h3,
   .tips span,
   .muted {

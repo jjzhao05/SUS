@@ -137,20 +137,16 @@ describe('thumbnails', () => {
 
 describe('takeaway', () => {
   const spot = (count: number, label: string) => ({ xy: [0, 0] as XY, radius: 1, count, label })
-  const base = { favorite: "one's favorite spot to use Paranoia", side: 'on attack', unit: 'uses', countedOnce: true }
-  it('names a favorite, a tie, or the top spots together', () => {
+  const base = { favorite: "one's favorite spot to use Paranoia", side: 'on attack', unit: 'uses' }
+  it('names a favorite, a tie, or the busiest spot', () => {
     expect(takeaway({ ...base, spots: [spot(5, 'A Long'), spot(2, 'B Back')], total: 10 })).toBe(
       "On attack, one's favorite spot to use Paranoia is A Long: 5 of 10 uses (50%).",
     )
     expect(takeaway({ ...base, spots: [spot(3, 'A Long'), spot(3, 'B Back')], total: 10 })).toBe(
       'On attack, their top spots are tied: A Long and B Back, each with 3 of 10 uses (30%).',
     )
-    const low = [spot(12, 'A Long'), spot(11, 'B Back'), spot(10, 'B Back')]
+    const low = [spot(12, 'A Long'), spot(11, 'B Back')]
     expect(takeaway({ ...base, spots: low, total: 100 })).toBe(
-      "On attack, their top spots are A Long and B Back. Together that's 33 of 100 uses (33%).",
-    )
-    // Rounds can count for several spots, so they are never added up.
-    expect(takeaway({ ...base, spots: low, total: 100, countedOnce: false })).toBe(
       'On attack, their busiest spot is A Long: 12 of 100 uses (12%).',
     )
     expect(takeaway({ ...base, spots: [], total: 0 })).toBeNull()

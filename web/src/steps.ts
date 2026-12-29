@@ -12,7 +12,7 @@ export const STEPS: Step[] = [
   { name: 'Habits', question: 'What do they usually do?', detail: 'See where they set up, and what happens next.', path: '/habits' },
   { name: "What's next", question: 'What will they do next?', detail: "See which site they'll probably attack." },
   { name: 'Replay', question: 'Can we trust that?', detail: 'Watch it happen in a past round.' },
-  { name: 'Game plan', question: 'How do we beat them?', detail: 'Print one page for practice.', path: '/plan' },
+  { name: 'Game plan', question: 'How do we beat them?', detail: 'Print it for practice.', path: '/plan' },
 ]
 
 /** What people can use today. */

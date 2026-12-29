@@ -10,6 +10,9 @@ export interface Mark {
 /** Every cast counts. */
 export const castMarks = (uses: AbilityUse[]): Mark[] => uses.map((use, i) => ({ xy: use.cast_xy, unit: String(i) }))
 
+/** For the spot list: each round counts once per spot, however many were used there. */
+export const roundMarks = (uses: AbilityUse[]): Mark[] => uses.map((use) => ({ xy: use.cast_xy, unit: use.round }))
+
 /** A line from where the player stood, pointing the way they faced. It does not show where the ability landed. */
 export const facingLines = (uses: AbilityUse[]): [from: XY, to: XY][] =>
   uses.flatMap(({ cast_xy: [x, y], aim }): [XY, XY][] => {

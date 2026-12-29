@@ -2,17 +2,20 @@ import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { HabitMap } from '../components/HabitMap.tsx'
 import { ErrorMessage, Loading, Message, usePageTitle } from '../components/ui.tsx'
-import { loadHabits } from '../data/source.ts'
+import { loadHabits, loadLeague } from '../data/source.ts'
 import type { Habits, MapInfo, MapShapesFile, SiteName } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
-import { KIND_LABEL } from '../lib/abilities.ts'
+import { KIND_LABEL, kindOf } from '../lib/abilities.ts'
 import { mapsPlayed, playerLabels, selectSample } from '../lib/filters.ts'
+import { backtest } from '../lib/backtest.ts'
+import { openLeague, type League } from '../lib/league.ts'
 import { castMarks } from '../lib/marks.ts'
-import { count, dateRange, readable } from '../lib/names.ts'
+import { count, dateRange, readable, readableDate, SIDE_LABEL } from '../lib/names.ts'
 import { useNotes } from '../lib/notes.ts'
 import { roundsWon } from '../lib/outcomes.ts'
 import { matchChoices, parseParams, toSearch, type ReportParams } from '../lib/params.ts'
 import { lineup, sidePlan, type SidePlan } from '../lib/plan.ts'
+import { describeSpot } from '../lib/spots.ts'
 import { outOf, percent } from '../lib/stats.ts'
 import { loadMapFiles } from './Habits.tsx'
 
@@ -59,16 +62,22 @@ interface SheetProps {
 
 function Sheet({ habits, map, info, shapes, params }: SheetProps) {
   const { matches } = params
-  const { sample, defense, attack, players } = useMemo(() => {
+  const leagueFile = useResource(map, loadLeague)
+  const league = useMemo(
+    () => (leagueFile.status === 'ready' && leagueFile.data ? openLeague(leagueFile.data, habits.team) : null),
+    [leagueFile, habits],
+  )
+  const { sample, defense, attack, players, check } = useMemo(() => {
     const sample = selectSample(habits, map, matches, 'both')
     const sites = Object.keys(info.sites) as SiteName[]
     return {
       sample,
-      defense: sidePlan(habits, sample.rounds, map, 'defense', sites),
-      attack: sidePlan(habits, sample.rounds, map, 'attack', sites),
+      defense: sidePlan(habits, sample.rounds, map, 'defense', sites, league),
+      attack: sidePlan(habits, sample.rounds, map, 'attack', sites, league),
       players: lineup(habits, sample.rounds),
+      check: backtest(habits, sample.rounds),
     }
-  }, [habits, map, matches, info])
+  }, [habits, map, matches, info, league])
   const label = useMemo(() => playerLabels(habits), [habits])
   const [notes, setNotes] = useNotes(`${habits.team}|${map}`)
   const link = (more: Partial<ReportParams>) => `/habits${toSearch({ ...matchChoices(params), map, ...more })}`
@@ -94,9 +103,50 @@ function Sheet({ habits, map, info, shapes, params }: SheetProps) {
       </div>
       <div className="plan-sides">
         {[defense, attack].map((plan) => (
-          <Side key={plan.side} plan={plan} name={habits.name} map={map} info={info} shapes={shapes} link={link} />
+          <Side key={plan.side} plan={plan} name={habits.name} map={map} info={info} shapes={shapes} league={league} link={link} />
         ))}
       </div>
+      {check && (
+        <section className="card check-card" aria-labelledby="check-title">
+          <h2 id="check-title" className="card-title">
+            Did it hold in their last match?
+          </h2>
+          <p>
+            Top spots from their earlier matches, checked against {check.match.opponent_name} on {readableDate(check.match.date)}.
+          </p>
+          <div className="scroll">
+            <table className="plain-table">
+              <thead>
+                <tr>
+                  <th scope="col">Side</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Spot</th>
+                  <th scope="col">Earlier</th>
+                  <th scope="col">Last match</th>
+                  {league && <th scope="col">Other teams</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {check.results.map(({ side, kind, spot, before, latest }) => {
+                  const others = league?.abilityAt({ side, kind, ability: null, when: 'all' }, spot)
+                  return (
+                    <tr key={side + kind}>
+                      <td>{SIDE_LABEL[side]}</td>
+                      <th scope="row">{KIND_LABEL[kind]}</th>
+                      <td>{describeSpot(spot.xy, map)}</td>
+                      <td>{percent(before.part, before.whole)}</td>
+                      <td>
+                        <strong>{percent(latest.part, latest.whole)}</strong> <span className="muted">{outOf(latest.part, latest.whole)}</span>
+                      </td>
+                      {others && <td>{percent(others.part, others.whole)}</td>}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <div className="plan-foot">
         <section className="card" aria-labelledby="players-title">
           <h2 id="players-title" className="card-title">
@@ -128,13 +178,14 @@ function Sheet({ habits, map, info, shapes, params }: SheetProps) {
 interface SideProps extends Omit<SheetProps, 'habits' | 'params'> {
   plan: SidePlan
   name: string
+  league: League | null
   link: (more: Partial<ReportParams>) => string
 }
 
 const NOTHING: never[] = []
 
-function Side({ plan, name, map, info, shapes, link }: SideProps) {
-  const { side, rounds, sites, suggestions, kinds, shown } = plan
+function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
+  const { side, rounds, sites, suggestions, unusual, kinds, shown } = plan
   const won = roundsWon(rounds)
   const id = `plan-${side}`
   const marks = useMemo(() => castMarks(shown?.uses ?? []), [shown])
@@ -162,6 +213,34 @@ function Side({ plan, name, map, info, shapes, link }: SideProps) {
           ))}
         </ol>
       )}
+      {unusual.length > 0 && (
+        <div>
+          <h3>What sets them apart</h3>
+          <table className="plain-table">
+            <thead>
+              <tr>
+                <th scope="col">Ability</th>
+                <th scope="col">Them</th>
+                <th scope="col">Others</th>
+              </tr>
+            </thead>
+            <tbody>
+              {unusual.map((u) => (
+                <tr key={u.ability}>
+                  <th scope="row">
+                    <Link to={link({ side, kind: kindOf(u.ability), ability: u.ability, spot: 1 })}>{readable(u.ability)}</Link>{' '}
+                    <span className="muted">{u.place}</span>
+                  </th>
+                  <td>
+                    <strong>{percent(u.mine.part, u.mine.whole)}</strong> <span className="muted">{outOf(u.mine.part, u.mine.whole)}</span>
+                  </td>
+                  <td>{percent(u.others.part, u.others.whole)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {shown && (
         <>
           <h3>{KIND_LABEL[shown.kind]}</h3>
@@ -184,6 +263,7 @@ function Side({ plan, name, map, info, shapes, link }: SideProps) {
             <th scope="col">Site</th>
             <th scope="col">Attacked</th>
             <th scope="col">They won</th>
+            {league && <th scope="col">Others won</th>}
           </tr>
         </thead>
         <tbody>
@@ -196,6 +276,7 @@ function Side({ plan, name, map, info, shapes, link }: SideProps) {
               <td>
                 <strong>{percent(won.part, won.whole)}</strong> <span className="muted">{outOf(won.part, won.whole)}</span>
               </td>
+              {league && <td>{((o) => percent(o.part, o.whole))(league.sites(side, site).won)}</td>}
             </tr>
           ))}
         </tbody>
@@ -218,7 +299,7 @@ function Side({ plan, name, map, info, shapes, link }: SideProps) {
                 {k.place} <span className="muted">{readable(k.ability)}</span>
               </td>
               <td>
-                {k.rounds} of {rounds.length}
+                {k.rounds} of {k.whole}
               </td>
             </tr>
           ))}

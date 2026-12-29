@@ -65,6 +65,13 @@ export function holdTimes(entries: OperatorEntry[], spot: Spot): Share[] {
   })
 }
 
+/** Rounds in which someone took the weapon onto ground that attackers usually hold. */
+export function forwardRounds(entries: OperatorEntry[], isForward: (xy: XY) => boolean | null): Share {
+  const seen = entries.filter((e) => e.had_at_start && e.positions.length > 0)
+  const forward = seen.filter((e) => e.positions.some(([, x, y]) => isForward([x, y]) === true))
+  return { part: new Set(forward.map((e) => e.round)).size, whole: new Set(seen.map((e) => e.round)).size }
+}
+
 export interface Carrier {
   player: string
   agent: string
@@ -154,7 +161,7 @@ export function usedTogether(uses: AbilityUse[], all: AbilityUse[], ability: str
 }
 
 /** How many standard errors apart two shares are. */
-function certainty(a: Share, b: Share): number {
+export function certainty(a: Share, b: Share): number {
   const all = (a.part + b.part) / (a.whole + b.whole)
   const error = Math.sqrt(all * (1 - all) * (1 / a.whole + 1 / b.whole))
   return error > 0 ? (rate(a) - rate(b)) / error : 0

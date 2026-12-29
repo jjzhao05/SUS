@@ -1,18 +1,19 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Carriers, HoldTimes, Outcome, RoundList, Timeline, Together, TopSpots } from '../components/Cards.tsx'
+import { Carriers, Forward, HoldTimes, Outcome, RoundList, Timeline, Together, TopSpots } from '../components/Cards.tsx'
 import { Segments } from '../components/Choices.tsx'
 import { HabitMap, HitMark } from '../components/HabitMap.tsx'
 import { Picker } from '../components/Picker.tsx'
 import { ErrorMessage, Loading, Message, usePageTitle } from '../components/ui.tsx'
-import { DataError, loadHabits, loadMaps, loadMapShapes, loadOperatorTargets } from '../data/source.ts'
+import { DataError, loadHabits, loadLeague, loadMaps, loadMapShapes, loadOperatorTargets } from '../data/source.ts'
 import type { Habits, MapInfo, MapShapesFile, OperatorTargetsFile, Phase, SiteName } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
 import { isAimed, KIND_LABEL, kindOf, KINDS } from '../lib/abilities.ts'
 import { inRounds, kindsIn, mapsPlayed, narrowAbilities, narrowOperators, playerLabels, selectSample, settings, type Option } from '../lib/filters.ts'
-import { castMarks, facingLines, operatorHeatMarks, operatorHits, operatorRoundMarks, operatorRounds } from '../lib/marks.ts'
+import { openLeague } from '../lib/league.ts'
+import { castMarks, facingLines, operatorHeatMarks, operatorHits, operatorRoundMarks, operatorRounds, roundMarks } from '../lib/marks.ts'
 import { count, dateRange, possessive, readable, SIDE_LABEL, sidePhrase } from '../lib/names.ts'
-import { inSpot, inWindow, roundsOf, usedTogether, WINDOWS } from '../lib/outcomes.ts'
+import { forwardRounds, inSpot, inWindow, roundsOf, usedTogether, WINDOWS } from '../lib/outcomes.ts'
 import { matchChoices, parseParams, toSearch, type ReportParams } from '../lib/params.ts'
 import { saveRecent } from '../lib/recent.ts'
 import { describeSpot, PLAYER_SPOT, topSpots } from '../lib/spots.ts'
@@ -171,6 +172,13 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
   const facing = useMemo(() => (canFace ? facingLines(uses.entries) : []), [canFace, uses])
   const hits = useMemo(() => operatorHits(holds.entries, view === 'operator' ? targets : null), [holds, view, targets])
 
+  // The report doesn't wait for this file, and works without it.
+  const leagueFile = useResource(map, loadLeague)
+  const league = useMemo(
+    () => (leagueFile.status === 'ready' && leagueFile.data ? openLeague(leagueFile.data, habits.team) : null),
+    [leagueFile, habits],
+  )
+
   const { heat, top, total } = useMemo(() => {
     if (isWeapon) {
       const present = holds.entries.filter((e) => e.positions.length > 0)
@@ -180,10 +188,19 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
         total: operatorRounds(present),
       }
     }
-    const marks = castMarks(uses.entries)
-    return { heat: marks, top: topSpots(marks, PLAYER_SPOT), total: marks.length }
-  }, [isWeapon, holds, uses])
+    return {
+      heat: castMarks(uses.entries),
+      top: topSpots(roundMarks(uses.entries), PLAYER_SPOT),
+      total: roundsOf(uses.entries, sample.rounds).length,
+    }
+  }, [isWeapon, holds, uses, sample])
   const spots = useMemo(() => top.map((s) => ({ ...s, label: describeSpot(s.xy, map) })), [top, map])
+  const others = useMemo(
+    () =>
+      league &&
+      top.map((s) => (view === 'abilities' ? league.abilityAt({ side, ability, kind, when }, s) : league.weaponAt(view, side, time, s))),
+    [league, top, view, side, ability, kind, when, time],
+  )
   const spot = params.spot && spots[params.spot - 1] ? params.spot : null
   const chosen = spot ? spots[spot - 1]! : null
 
@@ -223,8 +240,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
     side: phrase,
     spots,
     total,
-    unit: isWeapon ? 'rounds' : 'uses',
-    countedOnce: !isWeapon,
+    unit: 'rounds',
   })
   const filtered = player !== null || agent !== null || ability !== null || patch !== null || comp !== null || time !== 'all' || when !== 'all'
   const showFacing = facing.length > 0 && params.facing
@@ -394,7 +410,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
             <>
               <section className="card card-dark" aria-label="Summary" aria-live="polite">
                 <p className="big-number">
-                  {isWeapon ? total : roundsOf(uses.entries, sample.rounds).length}
+                  {total}
                   <span> of {count(sample.rounds.length, 'round')}</span>
                 </p>
                 <p>{sentence}</p>
@@ -403,7 +419,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
                 <h2 id="spots-title" className="card-title">
                   Top spots
                 </h2>
-                <TopSpots spots={spots} total={total} chosen={spot} onChoose={(n) => change({ spot: n })} />
+                <TopSpots spots={spots} total={total} others={others} chosen={spot} onChoose={(n) => change({ spot: n })} />
               </section>
               {isWeapon && <HoldTimes entries={holds.whole} spots={spots} />}
               {!isWeapon && outcome}
@@ -415,6 +431,9 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
         <div className="more">
           {isWeapon ? (
             <Carriers entries={holds.whole} sample={sample} habits={habits} weapon={weapon} label={label}>
+              {side === 'defense' && league && (
+                <Forward mine={forwardRounds(holds.whole, league.isForward)} others={league.weaponForward(view)} />
+              )}
               {outcome}
             </Carriers>
           ) : (

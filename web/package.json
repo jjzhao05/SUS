@@ -10,6 +10,9 @@
     "dev": "vite",
     "maps": "node scripts/build-map-shapes.ts",
     "events": "node scripts/build-events.ts",
+    "league": "node scripts/build-league.ts",
+    "demo": "node scripts/build-demo.ts",
+    "backtest": "node scripts/backtest.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build"

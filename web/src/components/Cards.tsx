@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { AbilityUse, Habits, OperatorEntry, Round, SiteName } from '../data/types.ts'
+import { LEAGUE_ROUNDS, UNUSUAL } from '../config.ts'
 import type { Sample } from '../lib/filters.ts'
+import { standsOut } from '../lib/league.ts'
 import { count, readable, readableDate, SIDE_LABEL } from '../lib/names.ts'
 import {
   BAR_SECONDS, carriers, carriersByMatch, holdTimes, rate, roundsWon, siteResults, timeline, WINDOWS, type Share,
@@ -26,11 +28,13 @@ function Blocks({ share }: { share: number }) {
 interface TopSpotsProps {
   spots: NamedSpot[]
   total: number
+  /** The same spots for every other team. Null when that isn't known. */
+  others: Share[] | null
   chosen: number | null
   onChoose: (spot: number | null) => void
 }
 
-export function TopSpots({ spots, total, chosen, onChoose }: TopSpotsProps) {
+export function TopSpots({ spots, total, others, chosen, onChoose }: TopSpotsProps) {
   return (
     <ol className="spots">
       {spots.map((spot, i) => (
@@ -41,10 +45,32 @@ export function TopSpots({ spots, total, chosen, onChoose }: TopSpotsProps) {
             <span className="muted">{outOf(spot.count, total)}</span>
             <Blocks share={spot.count / total} />
             <strong className="spot-percent">{percent(spot.count, total)}</strong>
+            {others?.[i] && others[i].whole >= LEAGUE_ROUNDS && (
+              <span className="spot-others" data-unusual={standsOut({ part: spot.count, whole: total }, others[i], UNUSUAL) || undefined}>
+                Other teams {percent(others[i].part, others[i].whole)}
+              </span>
+            )}
           </button>
         </li>
       ))}
     </ol>
+  )
+}
+
+/** How often a defender takes the weapon onto ground that attackers usually hold. */
+export function Forward({ mine, others }: { mine: Share; others: Share }) {
+  if (mine.whole === 0) return null
+  return (
+    <section className="card" aria-labelledby="forward-title">
+      <h2 id="forward-title" className="card-title">
+        Plays forward
+      </h2>
+      <p className="forward">
+        <Percent {...mine} />
+        <span>Other teams {percent(others.part, others.whole)}</span>
+      </p>
+      <p className="muted">Rounds on ground attackers usually hold</p>
+    </section>
   )
 }
 
