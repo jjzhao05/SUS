@@ -132,6 +132,7 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **Big moments:** a site's odds moved at least 20 points within 4 seconds. The limits are in `src/config.ts`.
 - **Reasons for a jump:** how much each sign added after the jump, minus before it. With every reason saved, they add up to the whole jump. "What's usual at this time" is the part that comes from the clock alone.
 - **Reasons when paused:** compared with the usual odds on that map at that time. They show what the model used, not why the team went there. The small text under a reason comes from the match data, not from the model.
+- **Strong call:** one site is at 80% or more. In test matches the model was right 83% of the time in those moments mid-round, which are 13% of all mid-round moments.
 - **Fair test or not:** each replay says whether the model learned from that round. Only rounds it never saw show how good it is.
 - **Only recorded data:** the export also has landing estimates for some abilities. The app doesn't show them. It can show which way the player aimed, for abilities that go that way.
 

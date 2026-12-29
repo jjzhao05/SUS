@@ -37,5 +37,6 @@ export const LEAGUE_ROUNDS = 50
 export const RECENT_LIMIT = 4
 
 export const JUMP = { size: 0.2, steps: 2, steady: 0.25 }
+export const STRONG_CALL = 0.8
 export const REASONS = { shown: 3, least: 0.02 }
 export const SPEEDS = ['1', '2', '4'] as const

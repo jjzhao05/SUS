@@ -1,3 +1,4 @@
+import { STRONG_CALL } from '../config.ts'
 import type { AbilityUse, MapInfo, Outcome, Replay, XY } from '../data/types.ts'
 import type { Projection } from '../lib/coords.ts'
 import { readable } from '../lib/names.ts'
@@ -71,11 +72,15 @@ export function SiteOdds({ replay, t }: { replay: Replay; t: number }) {
   const { odds } = frameAt(replay.snapshots, t)
   const outcomes = outcomesOf(replay.snapshots[0]!)
   const top = outcomes.reduce((a, b) => (odds[b]! > odds[a]! ? b : a))
+  const strong = top !== 'nowhere' && points(odds[top]!) >= points(STRONG_CALL)
   return (
     <section className="card card-dark" aria-labelledby="odds-title">
-      <h2 id="odds-title" className="card-title">
-        Where next?
-      </h2>
+      <div className="odds-head">
+        <h2 id="odds-title" className="card-title">
+          Where next?
+        </h2>
+        {strong && <span className="strong-call">Strong call: {top}</span>}
+      </div>
       <ul className="odds">
         {outcomes.map((outcome) => (
           <li key={outcome} data-top={outcome === top || undefined}>

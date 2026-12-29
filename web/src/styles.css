@@ -1280,6 +1280,21 @@ a.step:hover {
   text-decoration: line-through;
   opacity: 0.55;
 }
+.odds-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 30px;
+}
+.strong-call {
+  padding: 3px 8px;
+  background: var(--coral);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
 .odds {
   display: grid;
   gap: 10px;
