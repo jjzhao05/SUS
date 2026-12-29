@@ -126,7 +126,7 @@ function Rounds({ habits, rounds, maps, shapes, params }: RoundsProps) {
       change={matchChoices({ ...params, map: chosen.map })}
       lead={
         <p className="lead">
-          <strong>{habits.name} on attack</strong>, with the model's odds for where they go next
+          <strong>{habits.name} on attack</strong>
         </p>
       }
     >
@@ -142,7 +142,7 @@ function Rounds({ habits, rounds, maps, shapes, params }: RoundsProps) {
         />
         <div className="replay-notes">
           <Notice>{SPLIT_NOTE[chosen.split]}</Notice>
-          {missing && <Notice>There are no replays on {readable(wanted)}, so this is another map.</Notice>}
+          {missing && <Notice>No replays on {readable(wanted)}</Notice>}
         </div>
       </section>
       {replay.status === 'error' ? (
@@ -159,9 +159,9 @@ function Rounds({ habits, rounds, maps, shapes, params }: RoundsProps) {
 }
 
 const SPLIT_NOTE: Record<Split, string> = {
-  train: 'The model learned from this round, so its odds look better here than they really are.',
-  val: 'This round was used to tune the model, so its odds can look better here than they really are.',
-  test: 'The model never saw this match before, so this is a fair test.',
+  train: 'Training round, odds look better than they are',
+  val: 'Tuning round, odds can look better than they are',
+  test: 'Match not used in training',
 }
 
 interface PlayerProps {
@@ -272,9 +272,6 @@ function Player({ replay, info, shapes, casts }: PlayerProps) {
             facing={NOTHING}
             unit={String}
             description={`Map of ${readable(map)} with all ten players. ${replay.attack.name} attack and ${replay.defense.name} defend.`}
-            legend={
-              <p>The dots are where players really were. The model only gets what the defenders know.</p>
-            }
           >
             {(projection) => <Players frame={frame} replay={replay} projection={projection} reached={reached} />}
           </HabitMap>
@@ -337,7 +334,7 @@ function Player({ replay, info, shapes, casts }: PlayerProps) {
         <div className="side">
           <SiteOdds replay={replay} t={t} />
           {finished && !playing && <Result replay={replay} />}
-          <section className="card replay-why" aria-live="polite">
+          <section className="card replay-why" aria-live="polite" hidden={playing && !shownJump}>
             {shownJump && jumpReasons && (
               <div>
                 <p className="muted">Big moment at {clock(at(shownJump))}</p>
@@ -353,8 +350,6 @@ function Player({ replay, info, shapes, casts }: PlayerProps) {
                 <ReasonList reasons={now} replay={replay} index={index} casts={casts} info={info} />
               </div>
             )}
-            {playing && !shownJump && <p>When the odds jump, the reasons show up here. Pause at any time to see them for that moment.</p>}
-            <p className="muted">Reasons show what the model used, in points. They don't prove why the team went there.</p>
           </section>
         </div>
       </div>

@@ -1317,11 +1317,13 @@ a.step:hover {
   display: grid;
   gap: 8px;
 }
+.replay-why[hidden] {
+  display: none;
+}
 .replay-why {
   gap: 20px;
 }
-.replay-why > div + div,
-.replay-why > div + p {
+.replay-why > div + div {
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }

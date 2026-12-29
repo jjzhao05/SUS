@@ -101,7 +101,8 @@ interface ReasonListProps {
 
 export function ReasonList({ reasons, replay, index, casts, info }: ReasonListProps) {
   const { helped, against, exact } = reasons
-  if (helped.length === 0) return <p className="muted">No single reason stands out.</p>
+  const about = exact ? '' : '~'
+  if (helped.length === 0) return <p className="muted">No big reasons</p>
   return (
     <>
       <ul className="reasons">
@@ -109,7 +110,7 @@ export function ReasonList({ reasons, replay, index, casts, info }: ReasonListPr
           const detail = evidence(sign, replay, index, casts, info)
           return (
             <li key={sign}>
-              <strong>{signed(change)}</strong>
+              <strong>{about}{signed(change)}</strong>
               <span>
                 <b>{signLabel(sign)}</b>
                 {detail && <small>{detail}</small>}
@@ -120,10 +121,9 @@ export function ReasonList({ reasons, replay, index, casts, info }: ReasonListPr
       </ul>
       {against && (
         <p className="muted">
-          Pulling the other way: {signLabel(against.sign)} {signed(against.change)}
+          Against: {signLabel(against.sign)} {about}{signed(against.change)}
         </p>
       )}
-      {!exact && <p className="muted">Numbers are close, not exact. Smaller reasons weren't saved.</p>}
     </>
   )
 }
@@ -133,12 +133,12 @@ export function jumpTitle({ site, before, after }: Reasons) {
 }
 
 export function nowTitle({ site, before, after }: Reasons) {
-  const usual = `Usually ${points(before)}% at this time.`
+  const usual = `Usually ${points(before)}%`
   return { title: `Why ${site === 'nowhere' ? 'no site' : site} is on top at ${points(after)}%`, usual }
 }
 
 export function Result({ replay }: { replay: Replay }) {
-  const { attack, attack_site: site, plant_time: planted, snapshots } = replay
+  const { attack_site: site, plant_time: planted, snapshots } = replay
   const { right, total, since } = verdict(snapshots)
   const last = snapshots.at(-1)!
   const pick = outcomeName(favorite(last))
@@ -147,22 +147,10 @@ export function Result({ replay }: { replay: Replay }) {
       <h2 id="result-title" className="card-title">
         {site ? `They went ${site}` : 'They never reached a site'}
       </h2>
-      <p>
-        {planted !== null
-          ? `${attack.name} planted at ${clock(planted)}.`
-          : site
-            ? `${attack.name} showed up at ${site}, but didn't plant.`
-            : `The round ended before ${attack.name} showed up at one.`}
-      </p>
-      <p>
-        {since === null
-          ? `The model's last pick was ${pick}, which was wrong.`
-          : since === 0
-            ? 'The model had it right the whole round.'
-            : `The model had it right from ${clock(since)} on.`}
-      </p>
+      <p>{planted !== null ? `Planted at ${clock(planted)}` : 'No plant'}</p>
+      <p>{since === null ? `Model's last pick: ${pick}, wrong` : since === 0 ? 'Model right all round' : `Model right from ${clock(since)}`}</p>
       <p className="muted">
-        Its top pick for what came next was right in {right} of {total} updates.
+        Top pick right in {right} of {total} updates
       </p>
     </section>
   )
