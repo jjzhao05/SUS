@@ -1,0 +1,32 @@
+/** The hackathon's own teams, for scouting themselves. */
+export const OUR_TEAMS = ['Cloud9', 'Cloud9 GC']
+
+/** Working name. To rename the app, change both of these and the <title> in index.html. */
+export const APP_NAME = 'S.U.S.'
+/** What the letters stand for. */
+export const APP_FULL_NAME = 'Site Under Siege'
+
+/** Distances and sizes are in game units. */
+/** The heatmap is calculated on squares this small, then smoothed. */
+export const HEAT_STEP = 60
+/** How far one use or position spreads on the heatmap, and how far from the pointer still counts as "here". */
+export const PLAYER_HEAT = { spread: 260, reach: 500 }
+/** Length of the line that shows which way a player faced. */
+export const FACING_LENGTH = 700
+/** Every map lies within this distance of the origin. A few recorded positions are far outside it, which is an error. */
+export const MAP_REACH = 25_000
+export const MAP_PADDING = 500
+
+export const SPOT_RADIUS = 1000
+export const SPOT_COUNT = 3
+
+/** The top spot needs at least this share before it is called a favorite. */
+export const FAVORITE_SHARE = 0.15
+
+/** A suggestion in the game plan needs this many rounds behind it, and a difference of this share. */
+export const PLAN_ROUNDS = 5
+export const PLAN_GAP = 0.1
+/** How far apart wins and losses must be before an ability is named, in standard errors. Many abilities are compared, so chance alone passes a low bar. */
+export const PLAN_CERTAINTY = 2.6
+
+export const RECENT_LIMIT = 4

@@ -1,0 +1,135 @@
+export type XY = [x: number, y: number]
+export type Side = 'attack' | 'defense'
+export type SiteName = 'A' | 'B' | 'C'
+
+export interface Team {
+  team: string
+  name: string
+  series: number
+  rounds: number
+  maps: string[]
+  last_played: string
+}
+
+export interface MapInfo {
+  sites: Partial<Record<SiteName, XY>>
+  bounds: { min: { x: number; y: number }; max: { x: number; y: number } }
+}
+export type MapsFile = Record<string, MapInfo>
+
+export interface Series {
+  id: string
+  event: string
+  date: string
+  opponent: string
+  opponent_name: string
+}
+
+export interface Round {
+  round: string
+  map: string
+  side: Side
+  series: string
+  number: number
+  won: boolean
+  attack_site: SiteName | null
+  planted: boolean
+  seconds: number
+  /** The rest comes from the extras file, so it can be missing. */
+  patch?: string
+  agents?: string[]
+  /** Abilities the other team used before the plant. */
+  usedAgainst?: string[]
+}
+
+/** Before the round starts, up to the spike plant, or after it. */
+export type Phase = 'before' | 'during' | 'after'
+
+export interface AbilityUse {
+  round: string
+  map: string
+  side: Side
+  player: string
+  agent: string
+  ability: string
+  t: number
+  phase: Phase
+  /** Where the player stood. */
+  cast_xy: XY
+  /** The way the player faced. Null when it was not recorded. */
+  aim: XY | null
+}
+
+export interface OperatorHit {
+  t: number
+  /** Where the shooter stood. */
+  xy: XY
+  target: string
+  kill: boolean
+  /** Where the player who was hit stood. Added from the targets file, so it can be missing. */
+  target_xy?: XY
+  afterPlant?: boolean
+}
+
+/** Written by scripts/build-events.ts. */
+export interface OperatorTargetsFile {
+  version: 1
+  /** Hits by round. The time is in seconds, like in the team files, but not rounded. */
+  rounds: Record<string, [target: string, seconds: number, x: number, y: number][]>
+}
+
+export interface OperatorEntry {
+  round: string
+  map: string
+  side: Side
+  player: string
+  agent: string
+  had_at_start: boolean
+  positions: [seconds: number, x: number, y: number][]
+  shots: OperatorHit[]
+}
+
+/** Written by scripts/build-events.ts. Rows instead of objects, because there are many. */
+export interface ExtrasFile {
+  version: 1
+  rounds: Record<string, [patch: string, agents: string[], usedAgainst: string[]]>
+  abilities: [round: string, phase: 0 | 1, player: string, agent: string, ability: string, t: number, x: number, y: number, aimX: number, aimY: number][]
+  /** Operator hits after the spike plant. */
+  shots: [
+    player: string, agent: string, t: number, x: number, y: number,
+    target: string, targetX: number | null, targetY: number | null, kill: 0 | 1, round: string,
+  ][]
+  odin: [
+    player: string, agent: string, hadAtStart: 0 | 1, positions: OperatorEntry['positions'],
+    kills: [t: number, x: number, y: number, target: string, targetX: number | null, targetY: number | null][], round: string,
+  ][]
+}
+
+export interface Habits {
+  team: string
+  name: string
+  /** Oldest to newest. */
+  series: Series[]
+  players: Record<string, string>
+  rounds: Round[]
+  abilities: AbilityUse[]
+  operators: OperatorEntry[]
+  odin: OperatorEntry[]
+  /** Whether the extras file was found. Without it there is nothing before the round or after the plant. */
+  complete: boolean
+}
+
+/** Written by scripts/build-map-shapes.ts. Closed lines in game positions; a line inside another is a hole. */
+export interface MapShape {
+  walls: XY[][]
+  /** Boxes and other things standing on the floor. */
+  boxes: XY[][]
+  /** Where the spike has been planted. */
+  plants: XY[][]
+  /** True when too few positions were recorded to show the whole map. */
+  sparse: boolean
+}
+export interface MapShapesFile {
+  version: 3
+  maps: Record<string, MapShape>
+}

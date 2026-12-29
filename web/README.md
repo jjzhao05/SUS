@@ -1,0 +1,114 @@
+# SUS web app
+
+Scouting reports for VALORANT coaches, for Category 1 of the hackathon. It combines both blueprints: utility placement and the Operator profiler.
+
+1. **Opponent:** pick a team, a map and how many matches to use. Cloud9 and Cloud9 GC are one click away, to scout ourselves.
+2. **Habits:** maps of where they use abilities, the Operator and the Odin, with traps first. The rounds behind the numbers are listed at the bottom.
+3. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It prints on one sheet.
+
+What each view answers:
+
+| Question | Where |
+| --- | --- |
+| Where do they put their traps before the round? | Habits, Traps, Setup |
+| What happens in rounds with traps in that spot? | Click a top spot |
+| Where does their Operator hold, and when? | Habits, Operator, "When they're there" |
+| Does the Operator move between players? | Habits, Operator, "Operator by match" |
+| Which rounds is this based on? | "Rounds" at the bottom of Habits |
+| Where are they weakest? | Game plan |
+
+What's next and Replay are planned in `src/steps.ts`. They stay hidden until they work.
+
+## Run it
+
+You need Node 24 or newer, and the match data (next section).
+
+```
+cd web
+npm install
+npm run maps
+npm run events
+npm run dev
+```
+
+Open http://127.0.0.1:5173.
+
+## Get the data
+
+The app reads `data/export/` in the root of this repo. Git ignores that folder, so a fresh clone doesn't have it.
+
+1. Download the GRID data as described in the [main README](../README.md).
+2. From the root of the repo, in a Python environment with `requirements.txt` installed:
+
+```
+python build_dataset.py
+python habits.py --all
+```
+
+This writes `teams.json`, `maps.json` and `habits/<team id>.json`.
+
+3. From `web/`, run `npm run maps`. It traces the walls and plant zones from where players walked and planted in `data/processed/`, and writes `data/export/map-shapes.json`. Run it again whenever the export changes. Without that file the app still works, but shows a plain grid.
+
+4. From `web/`, run `npm run events`. It takes about a minute and reads what the Python export leaves out from the match events: traps placed before the round, abilities and Operator hits after the plant, the Odin, patches, agents, and where players stood when an Operator hit them. It writes `data/export/extras/` and `data/export/operator-targets.json`. Without them the app still works, with fewer filters.
+
+## The data is licensed
+
+- Never commit, upload or publish anything from `data/`, or anything made from it. That includes screenshots, map shapes and test fixtures.
+- The dev server reads the files from `data/export/` and only accepts connections from this computer.
+- `npm run build` never includes match data, so a build on its own shows "Data not found".
+- Tests use made-up data only.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Runs the app with the data |
+| `npm run maps` | Builds the map shapes |
+| `npm run events` | Adds setups, after-plant data, the Odin, patches and agents |
+| `npm test` | Runs the tests |
+| `npm run typecheck` | Checks types |
+| `npm run build` | Checks types and builds to `web/dist` |
+
+## Where things are
+
+- `src/config.ts`: the app name, and every threshold and distance rule
+- `src/data/source.ts`: the only place that loads data
+- `src/lib/`: all calculations, without React
+- `src/lib/abilities.ts`: which abilities are traps, recon, smokes, stall or flashes
+- `src/lib/extras.ts`: joins the two data files of a team
+- `src/lib/outcomes.ts`: win rates, sites, time windows and who carries a weapon
+- `src/lib/plan.ts`: the suggestions in the game plan
+- `src/lib/coords.ts`: the one function that turns game positions into screen positions
+- `src/lib/callouts.ts`: location names, from the public list at valorant-api.com
+- `src/lib/labels.ts`: places the names on the floor without overlaps
+- `src/lib/traceMap.ts`: turns recorded positions into walls, boxes and plant zones
+- `src/components/Picker.tsx`: every dropdown. Pins are kept in the browser by `src/lib/pins.ts`
+- `server/matchData.ts`: serves `data/export` at `/data`, read-only
+- `scripts/build-map-shapes.ts`: builds the map shapes
+- `scripts/build-events.ts`: reads the match events
+
+SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP_FULL_NAME` in `src/config.ts` and the `<title>` in `index.html`.
+
+## How the numbers work
+
+- **When:** Setup is before the round starts. Players move their traps around while they wait, so only the last ones each player placed count.
+- **Positions:** always where the player stood. The match data doesn't say where an ability landed, so the app doesn't guess.
+- **Weapon positions:** from the start of the round to the plant, for players who started the round with the weapon. Hits and kills cover the whole round.
+- **When they're there:** out of the rounds in which someone with the weapon was alive in that part of the round, how many had them at that spot.
+- **Usual:** all rounds of the same team, map, side and matches.
+- **Game plan:** a site is only suggested with at least 5 rounds and a 10 point difference. An ability is only named when losses and wins differ by 2.6 standard errors. It shows that the two go together, not that one causes the other. The limits are in `src/config.ts`.
+- **Last 5:** the five most recent matches in which the team played that map.
+- **Top spots:** the busiest circles on the map that don't overlap. Each is named after the closest location name in the game.
+- **Heatmap:** each use spreads out as a soft dot, and colors compare every place with the busiest one. Point at the map to count what is within 500 units.
+- **Operator heatmap:** each player counts once per round in the same place. The spot list counts each round once per spot.
+- **Operator hits:** only shots that hit someone, with a line from the shooter to that player. A few hits with a recorded position far off the map are left out. The data has no misses. The Odin only shows kills.
+- **Only recorded data:** the export also has landing estimates for some abilities. The app doesn't show them. It can show which way the player aimed, for abilities that go that way.
+
+## Data sources
+
+- Match data: GRID and Cloud9, from the hackathon's data repo
+- Location names: valorant-api.com
+
+## Fonts
+
+Silkscreen and Inter, both under the SIL Open Font License, installed through Fontsource.
