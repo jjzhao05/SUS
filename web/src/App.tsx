@@ -5,6 +5,7 @@ import { Message, usePageTitle } from './components/ui.tsx'
 import { HabitsPage } from './pages/Habits.tsx'
 import { OpponentPage } from './pages/Opponent.tsx'
 import { PlanPage } from './pages/Plan.tsx'
+import { ReplayPage } from './pages/Replay.tsx'
 
 export function App() {
   const { pathname } = useLocation()
@@ -29,6 +30,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<OpponentPage />} />
           <Route path="/habits" element={<HabitsPage />} />
+          <Route path="/replay" element={<ReplayPage />} />
           <Route path="/plan" element={<PlanPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
