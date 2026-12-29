@@ -44,6 +44,7 @@ def snapshot(d, i, usual, signs, full, mid, real):
         "last_seen": [point(d["seen_xy"][i, p]) + [round(float(seen[p]), 1)] if seen[p] < NEVER else None for p in range(SLOTS_PER_SIDE)],
         "mid_round": bool(mid), "odds": odds(full, real), "usual_odds": odds(usual, real),
         "reasons": [{"sign": WORDS[g], "change": odds(signs[g], real)} for g in order[:TOP]],
+        "changes": {CLASSES[c]: [round(float(v), 4) + 0.0 for v in signs[:, c]] for c in real},
         "next_site": CLASSES[d["target"][i]], "seconds_until": round(until, 1) if np.isfinite(until) else None,
     }
 
@@ -88,7 +89,7 @@ def main():
     for r in todo[args.part[0]::args.part[1]]:
         name = round_id(d, r)
         path = folder / "rounds" / f"{name}.json"
-        if args.per_team and path.exists():
+        if args.per_team and path.exists() and '"signs"' in path.read_text(encoding="utf-8"):
             continue
         series, sides = str(d["round_series"][r]), [str(t) for t in d["round_teams"][r]]
         usual, signs, full = explain(net, s, r, args.donors, args.seed)
@@ -104,6 +105,7 @@ def main():
             "plant_time": round(float(d["round_plant_time"][r]), 1) if plant != NOWHERE else None,
             "players": [{"id": str(p), "name": people[str(p)], "agent": str(a), "side": "attack" if k < SLOTS_PER_SIDE else "defense"}
                         for k, (p, a) in enumerate(zip(d["round_players"][r], d["round_agents"][r]))],
+            "signs": WORDS,
             "snapshots": [snapshot(d, i, usual[t], signs[:, t], full[t], mid[i], real) for t, i in enumerate(states)]})
         print(name, flush=True)
 
