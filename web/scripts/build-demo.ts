@@ -12,8 +12,8 @@ const from = new URL('../../data/export/', import.meta.url)
 const to = new URL('../../data/demo/', import.meta.url)
 
 /** Everything the app loads. Anything else in data/export stays here. */
-const SINGLE = ['teams.json', 'maps.json', 'map-shapes.json', 'operator-targets.json']
-const FOLDERS = ['habits', 'extras', 'league']
+const SINGLE = ['teams.json', 'maps.json', 'map-shapes.json', 'operator-targets.json', 'rounds.json']
+const FOLDERS = ['habits', 'extras', 'league', 'rounds']
 
 const files = [...SINGLE]
 for (const folder of FOLDERS) {
