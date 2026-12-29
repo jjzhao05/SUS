@@ -58,6 +58,8 @@ export interface AbilityUse {
   cast_xy: XY
   /** The way the player faced. Null when it was not recorded. */
   aim: XY | null
+  /** Only for smokes and walls, within about 10 m. */
+  landing_estimate_xy?: XY | null
 }
 
 export interface OperatorHit {

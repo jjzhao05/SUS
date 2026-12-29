@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { Segments } from '../components/Choices.tsx'
 import { HabitMap } from '../components/HabitMap.tsx'
 import { Picker } from '../components/Picker.tsx'
-import { jumpTitle, nowTitle, Players, ReasonList, Result, Roster, SiteOdds } from '../components/ReplayParts.tsx'
+import { AbilitiesUsed, jumpTitle, nowTitle, Players, ReasonList, Result, Roster, SiteOdds } from '../components/ReplayParts.tsx'
 import { ErrorMessage, Loading, Message, Notice, usePageTitle } from '../components/ui.tsx'
 import { SPEEDS } from '../config.ts'
 import { loadHabits, loadReplay, loadReplayList } from '../data/source.ts'
@@ -11,7 +11,7 @@ import type { AbilityUse, Habits, MapInfo, MapShapesFile, Replay, ReplayList, Sp
 import { useResource } from '../data/useResource.ts'
 import { readable, readableDate } from '../lib/names.ts'
 import { matchChoices, parseParams, toSearch, type ReportParams } from '../lib/params.ts'
-import { clock, findJumps, frameAt, indexAt, nearest, reasonsBetween, reasonsNow, type Jump } from '../lib/replay.ts'
+import { clock, findJumps, frameAt, indexAt, knownAt, nearest, reasonsBetween, reasonsNow, type Jump } from '../lib/replay.ts'
 import { siteLetters } from '../lib/spots.ts'
 import { loadMapFiles } from './Habits.tsx'
 
@@ -94,6 +94,7 @@ function Rounds({ habits, rounds, maps, shapes, params }: RoundsProps) {
   const onMap = rounds.filter((r) => r.map === params.map)
   const chosen = rounds.find((r) => r.round === params.round) ?? onMap[0] ?? rounds[0]!
   const replay = useResource(chosen.round, loadReplay)
+  const [view, setView] = useState<View>('defenders')
   const [wanted] = useState(params.map)
   const missing = wanted !== null && !rounds.some((r) => r.map === wanted)
 
@@ -148,7 +149,7 @@ function Rounds({ habits, rounds, maps, shapes, params }: RoundsProps) {
       {replay.status === 'error' ? (
         <ErrorMessage error={replay.error} retry={replay.retry} what="replay" />
       ) : replay.status === 'ready' ? (
-        <Player key={chosen.round} replay={replay.data} info={maps[chosen.map]!} shapes={shapes} casts={casts} />
+        <Player key={chosen.round} replay={replay.data} info={maps[chosen.map]!} shapes={shapes} casts={casts} view={view} onView={setView} />
       ) : (
         <div className="card">
           <Loading what="replay" />
@@ -164,17 +165,25 @@ const SPLIT_NOTE: Record<Split, string> = {
   test: 'Match not used in training',
 }
 
+type View = 'defenders' | 'everyone'
+const VIEWS: { value: View; label: string }[] = [
+  { value: 'defenders', label: 'What defenders knew' },
+  { value: 'everyone', label: 'Everyone' },
+]
+
 interface PlayerProps {
   replay: Replay
   info: MapInfo
   shapes: MapShapesFile | null
   casts: AbilityUse[]
+  view: View
+  onView: (view: View) => void
 }
 
 const NOTHING: never[] = []
 const CLOSE_MARKS = 0.1
 
-function Player({ replay, info, shapes, casts }: PlayerProps) {
+function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
   const { snapshots, map } = replay
   const start = snapshots[0]!.t
   const end = snapshots.at(-1)!.t
@@ -234,6 +243,7 @@ function Player({ replay, info, shapes, casts }: PlayerProps) {
     })
   }, [jumps, snapshots, start, end])
   const frame = frameAt(snapshots, t)
+  const known = view === 'defenders' ? knownAt(replay, t, casts) : null
   const at = (jump: Jump) => snapshots[jump.to]!.t
   const latest = jumps.findLast((j) => at(j) <= t)
   const previous = jumps.findLast((j) => at(j) < t)
@@ -262,6 +272,7 @@ function Player({ replay, info, shapes, casts }: PlayerProps) {
               {replay.attack.name} {replay.score[0]}–{replay.score[1]} {replay.defense.name}
             </p>
           </div>
+          <Segments label="Map shows" value={view} choices={VIEWS} onChange={onView} />
           <HabitMap
             map={map}
             info={info}
@@ -271,10 +282,11 @@ function Player({ replay, info, shapes, casts }: PlayerProps) {
             hits={NOTHING}
             facing={NOTHING}
             unit={String}
-            description={`Map of ${readable(map)} with all ten players. ${replay.attack.name} attack and ${replay.defense.name} defend.`}
+            description={`Map of ${readable(map)} with ${known ? 'the defenders and where attackers last fought' : 'all ten players'}. ${replay.attack.name} attack and ${replay.defense.name} defend.`}
           >
-            {(projection) => <Players frame={frame} replay={replay} projection={projection} reached={reached} />}
+            {(projection) => <Players frame={frame} replay={replay} projection={projection} reached={reached} known={known} />}
           </HabitMap>
+          {known && <AbilitiesUsed used={known.used} />}
           <div className="replay-controls">
             <button type="button" className="button replay-play" onClick={toggle}>
               {playing ? 'Pause' : finished ? 'Replay' : 'Play'}
@@ -353,7 +365,7 @@ function Player({ replay, info, shapes, casts }: PlayerProps) {
           </section>
         </div>
       </div>
-      <Roster replay={replay} frame={frame} />
+      <Roster replay={replay} frame={frame} hideSpike={known !== null} />
     </>
   )
 }

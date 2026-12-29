@@ -38,5 +38,6 @@ export const RECENT_LIMIT = 4
 
 export const JUMP = { size: 0.2, steps: 2, steady: 0.25 }
 export const EARLY_CALL = { odds: 0.8, near: 4000 }
+export const SMOKE_SECONDS = 20
 export const REASONS = { shown: 3, least: 0.02 }
 export const SPEEDS = ['1', '2', '4'] as const

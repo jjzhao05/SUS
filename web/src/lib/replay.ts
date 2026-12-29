@@ -1,6 +1,5 @@
-import { EARLY_CALL, JUMP, REASONS } from '../config.ts'
+import { EARLY_CALL, JUMP, REASONS, SMOKE_SECONDS } from '../config.ts'
 import type { AbilityUse, MapInfo, Outcome, Replay, SiteName, Snapshot, XY } from '../data/types.ts'
-import { kindOf } from './abilities.ts'
 import { realign } from './callouts.ts'
 import { readable } from './names.ts'
 import { describeSpot, distance, siteEntries } from './spots.ts'
@@ -30,10 +29,11 @@ const sitesOf = (snapshot: Snapshot) => outcomesOf(snapshot).filter((o): o is Si
 export const favorite = (snapshot: Snapshot): Outcome =>
   outcomesOf(snapshot).reduce((a, b) => (snapshot.odds[b]! > snapshot.odds[a]! ? b : a))
 
-export function earlyCall(snapshot: Snapshot, players: Replay['players'], info: MapInfo): SiteName | null {
+export function earlyCall(snapshot: Snapshot, { players, map }: Pick<Replay, 'players' | 'map'>, info: MapInfo): SiteName | null {
   const site = favorite(snapshot)
   if (site === 'nowhere' || Math.round(snapshot.odds[site]! * 100) < EARLY_CALL.odds * 100) return null
-  const target = info.sites[site]
+  const listed = info.sites[site]
+  const target = listed && realign(listed, map)
   const attackers = snapshot.xy.filter((_, p) => players[p]?.side === 'attack' && snapshot.health[p]! > 0)
   if (!target || attackers.length === 0) return null
   const near = attackers.filter((xy) => distance(xy, target) < EARLY_CALL.near).length
@@ -196,6 +196,26 @@ export function verdict(snapshots: Snapshot[]): Verdict {
   }
 }
 
+export interface Known {
+  seen: { player: number; xy: XY; ago: number }[]
+  smokes: { ability: string; xy: XY }[]
+  used: AbilityUse[]
+}
+
+export function knownAt(replay: Replay, t: number, casts: AbilityUse[]): Known {
+  const now = replay.snapshots[indexAt(replay.snapshots, t)]!
+  const attackers = replay.players.flatMap(({ side }, p) => (side === 'attack' ? [p] : []))
+  const used = casts.filter((c) => c.t <= t).sort((a, b) => b.t - a.t)
+  return {
+    seen: attackers.flatMap((player, i) => {
+      const last = now.last_seen[i]
+      return last && now.health[player]! > 0 ? [{ player, xy: [last[0], last[1]] as XY, ago: last[2] + t - now.t }] : []
+    }),
+    smokes: used.flatMap(({ ability, t: at, landing_estimate_xy: xy }) => (xy && t - at < SMOKE_SECONDS ? [{ ability, xy }] : [])),
+    used,
+  }
+}
+
 const ago = (seconds: number) => (seconds < 1 ? 'just now' : `${Math.round(seconds)}s ago`)
 
 export function evidence(sign: string, replay: Replay, index: number, casts: AbilityUse[], info: MapInfo): string | null {
@@ -219,9 +239,10 @@ export function evidence(sign: string, replay: Replay, index: number, casts: Abi
   }
   const isSmoke = sign === "attackers' smokes and walls"
   if (isSmoke || sign === "attackers' ability use") {
-    const last = casts.filter((c) => c.t <= now.t && (!isSmoke || kindOf(c.ability) === 'smokes')).sort((a, b) => b.t - a.t)[0]
-    if (!last) return isSmoke ? 'None used yet' : null
-    return `Last: ${readable(last.ability)} from ${describeSpot(last.cast_xy, replay.map)}, ${ago(now.t - last.t)}`
+    const last = casts.filter((c) => c.t <= now.t && isSmoke === Boolean(c.landing_estimate_xy)).sort((a, b) => b.t - a.t)[0]
+    if (!last) return 'None used yet'
+    const spot = last.landing_estimate_xy ? ` near ${describeSpot(last.landing_estimate_xy, replay.map)}` : ''
+    return `Last: ${readable(last.ability)}${spot}, ${ago(now.t - last.t)}`
   }
   return null
 }

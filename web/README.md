@@ -132,9 +132,10 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **Big moments:** a site's odds moved at least 20 points within 4 seconds. The limits are in `src/config.ts`.
 - **Reasons for a jump:** how much each sign added after the jump, minus before it. With every reason saved, they add up to the whole jump. "What's usual at this time" is the part that comes from the clock alone.
 - **Reasons when paused:** compared with the usual odds on that map at that time. They show what the model used, not why the team went there. The small text under a reason comes from the match data, not from the model.
-- **Early call:** one site is at 80% or more while at least half of the living attackers are still over 40 m from it. In test matches the model was right in 64% of those moments, against 41% for the map's usual site. About 1 in 5 rounds has one.
+- **What defenders knew:** the map view the replay starts in. It shows what the model had: attackers only where they last traded damage, about where smokes and walls landed, and the names of other abilities without a place. Real defenders also hear and see players, which the data doesn't have. "Everyone" shows all ten players and the spike.
+- **Early call:** one site is at 80% or more while at least half of the living attackers are still over 40 m from it. In test matches the model was right in 64% of those moments, against 42% for the map's usual site. About 1 in 5 rounds has one.
 - **Fair test or not:** each replay says whether the model learned from that round. Only rounds it never saw show how good it is.
-- **Only recorded data:** the export also has landing estimates for some abilities. The app doesn't show them. It can show which way the player aimed, for abilities that go that way.
+- **Only recorded data:** the export also has landing estimates for some abilities. Only the replays show them, as dashed circles. The app can show which way the player aimed, for abilities that go that way.
 
 ## Data sources
 

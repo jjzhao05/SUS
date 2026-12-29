@@ -1136,6 +1136,39 @@ a.step:hover {
 .replay-player[data-spike] {
   box-shadow: 0 0 0 3px #ffd84d;
 }
+.replay-ghost {
+  border-style: dashed;
+  background: rgb(255 111 105 / 55%);
+}
+.replay-ghost small {
+  position: absolute;
+  top: 100%;
+  padding: 1px 3px;
+  background: var(--ink);
+  color: var(--white);
+  font-size: 11px;
+}
+.replay-smoke {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 2px dashed var(--white);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 30%);
+}
+.replay-smoke b {
+  padding: 1px 4px;
+  background: var(--ink);
+  color: var(--white);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.replay-smoke:nth-child(3n) b {
+  transform: translateY(-16px);
+}
+.replay-smoke:nth-child(3n + 1) b {
+  transform: translateY(16px);
+}
 .replay-spike {
   width: 12px;
   height: 12px;
@@ -1395,6 +1428,12 @@ a.step:hover {
   }
   .replay-jumps {
     margin-left: 0;
+  }
+  .replay-used {
+    min-height: 72px;
+  }
+  .replay-smoke b {
+    display: none;
   }
   .map-labels .replay-player {
     width: 18px;
