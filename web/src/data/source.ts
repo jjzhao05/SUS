@@ -1,0 +1,91 @@
+import type { Habits, MapShapesFile, MapsFile, OperatorTargetsFile, Team } from './types.ts'
+
+/** The only place that knows where data comes from. */
+const BASE = '/data'
+const TEAMS_KEPT = 4
+
+export type DataErrorKind = 'missing' | 'network' | 'invalid'
+
+export class DataError extends Error {
+  readonly kind: DataErrorKind
+  constructor(kind: DataErrorKind, message: string) {
+    super(message)
+    this.kind = kind
+  }
+}
+
+async function readJson(path: string): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetch(`${BASE}/${path}`)
+  } catch {
+    throw new DataError('network', `Could not reach the data server for ${path}.`)
+  }
+  // A static host may answer a missing file with the app's HTML page.
+  const isJson = response.headers.get('content-type')?.includes('json')
+  // Closes the connection when the answer won't be read.
+  if (!response.ok || !isJson) void response.body?.cancel()
+  if (response.status === 404 || (response.ok && !isJson)) throw new DataError('missing', `${path} was not found.`)
+  if (!response.ok) throw new DataError('network', `${path} answered with status ${response.status}.`)
+  try {
+    return await response.json()
+  } catch {
+    throw new DataError('invalid', `${path} could not be read.`)
+  }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const cache = new Map<string, Promise<unknown>>()
+
+function load<T>(path: string, valid: (v: unknown) => boolean): Promise<T> {
+  const known = cache.get(path)
+  if (known) return known as Promise<T>
+  const request = readJson(path).then((content) => {
+    if (!valid(content)) throw new DataError('invalid', `${path} is not in the expected format.`)
+    return content as T
+  })
+  cache.set(path, request)
+  request.catch(() => cache.delete(path))
+  return request
+}
+
+export const loadTeams = () => load<Team[]>('teams.json', Array.isArray)
+
+export const loadMaps = () => load<MapsFile>('maps.json', isRecord)
+
+/** Null when the shapes have not been generated yet, or are out of date. */
+export const loadMapShapes = () =>
+  load<MapShapesFile>('map-shapes.json', (v) => isRecord(v) && isRecord(v.maps)).then(
+    // Files from an older version of the script are treated as missing.
+    (file) => (file.version === 3 ? file : null),
+
+    (error: unknown) => {
+      if (error instanceof DataError && error.kind === 'missing') return null
+      throw error
+    },
+  )
+
+/** Null when the file has not been generated yet. */
+export const loadOperatorTargets = () =>
+  load<OperatorTargetsFile>('operator-targets.json', (v) => isRecord(v) && v.version === 1 && isRecord(v.rounds)).catch(
+    (error: unknown) => {
+      if (error instanceof DataError && error.kind === 'missing') return null
+      throw error
+    },
+  )
+
+const isHabits = (v: unknown) =>
+  isRecord(v) && isRecord(v.players) && [v.series, v.rounds, v.abilities, v.operators].every(Array.isArray)
+
+export async function loadHabits(teamId: string): Promise<Habits> {
+  if (!/^\d+$/.test(teamId)) throw new DataError('missing', 'That is not a team id.')
+  const path = `habits/${teamId}.json`
+  const request = load<Habits>(path, isHabits)
+  // Files reach 6 MB, so keep only the teams used most recently.
+  cache.delete(path)
+  cache.set(path, request)
+  const teams = [...cache.keys()].filter((key) => key.startsWith('habits/'))
+  for (const old of teams.slice(0, -TEAMS_KEPT)) cache.delete(old)
+  return request
+}
