@@ -149,3 +149,41 @@ export interface MapShapesFile {
   version: 3
   maps: Record<string, MapShape>
 }
+
+export type Outcome = SiteName | 'nowhere'
+export type Split = 'train' | 'val' | 'test'
+export type Odds = Partial<Record<Outcome, number>>
+
+export type ReplayList = Record<string, { round: string; map: string; split: Split }[]>
+
+export interface Snapshot {
+  t: number
+  xy: XY[]
+  health: number[]
+  spike_carrier: number | null
+  spike_xy: XY | null
+  last_seen: ([x: number, y: number, ago: number] | null)[]
+  odds: Odds
+  usual_odds: Odds
+  reasons: { sign: string; change: Odds }[]
+  changes?: Partial<Record<Outcome, number[]>>
+  next_site: Outcome
+}
+
+export interface Replay {
+  round: string
+  event: string
+  date: string
+  map: string
+  number: number
+  split: Split
+  attack: { team: string; name: string }
+  defense: { team: string; name: string }
+  score: [attack: number, defense: number]
+  attack_won: boolean
+  attack_site: SiteName | null
+  plant_time: number | null
+  players: { id: string; name: string; agent: string; side: Side }[]
+  signs?: string[]
+  snapshots: Snapshot[]
+}
