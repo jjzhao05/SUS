@@ -1,0 +1,147 @@
+# SUS web app
+
+Scouting reports for VALORANT coaches, for Category 1 of the hackathon. It combines both blueprints: utility placement and the Operator profiler.
+
+1. **Opponent:** pick a team, a map and how many matches to use. Cloud9 and Cloud9 GC are one click away, to scout ourselves.
+2. **Habits:** maps of where they use abilities, the Operator and the Odin, with traps first. The rounds behind the numbers are listed at the bottom.
+3. **Replay:** plays one of their past attack rounds, with the model's odds for each site, the reasons when the odds jump, and where they really went.
+4. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It shows what sets the team apart from all others, and whether their habits held in their latest match. It prints on two pages.
+
+What each view answers:
+
+| Question | Where |
+| --- | --- |
+| Where do they put their traps before the round? | Habits, Traps, Setup |
+| What happens in rounds with traps in that spot? | Click a top spot |
+| Where does their Operator hold, and when? | Habits, Operator, "When they're there" |
+| Does the Operator move between players? | Habits, Operator, "Operator by match" |
+| Is this normal, or just them? | "Other teams" next to every top spot |
+| Does their Operator play forward? | Habits, Operator, Defense, "Plays forward" |
+| Do these habits last? | Game plan, "Did it hold in their last match?" |
+| Which rounds is this based on? | "Rounds" at the bottom of Habits |
+| Where are they weakest? | Game plan |
+| Can we trust the model? | Replay |
+| Why did the odds change? | Replay, big moments |
+
+What's next is planned in `src/steps.ts`. It stays hidden until it works.
+
+## Run it
+
+You need Node 24 or newer, and the match data (next section).
+
+```
+cd web
+npm install
+npm run maps
+npm run events
+npm run league
+npm run dev
+```
+
+Open http://127.0.0.1:5173.
+
+## Get the data
+
+The app reads `data/export/` in the root of this repo. Git ignores that folder, so a fresh clone doesn't have it.
+
+1. Download the GRID data as described in the [main README](../README.md).
+2. From the root of the repo, in a Python environment with `requirements.txt` installed:
+
+```
+python build_dataset.py
+python habits.py --all
+python replays.py --per-team 10
+```
+
+This writes `teams.json`, `maps.json` and `habits/<team id>.json`, then `rounds.json` and `rounds/<round id>.json` for the Replay page. The replays need the trained model and take a few hours.
+
+3. From `web/`, run `npm run maps`. It traces the walls and plant zones from where players walked and planted in `data/processed/`, and writes `data/export/map-shapes.json`. Run it again whenever the export changes. Without that file the app still works, but shows a plain grid.
+
+4. From `web/`, run `npm run events`. It takes about a minute and reads what the Python export leaves out from the match events: traps placed before the round, abilities and Operator hits after the plant, the Odin, patches, agents, and where players stood when an Operator hit them. It writes `data/export/extras/` and `data/export/operator-targets.json`. Without them the app still works, with fewer filters.
+
+5. From `web/`, run `npm run league`. It joins all teams into one file per map in `data/export/league/`, so a team can be compared with the others. Run it after step 4.
+
+## Make the online demo
+
+`npm run demo` puts the app and its data in `data/demo/`, ready for a static host. It uploads nothing. To try it: `npx vite preview --outDir ../data/demo`.
+
+The folder only has files made by our own scripts. The organizers allow showing those in a demo, but not GRID's original files. Links like `/habits` need to open `index.html`; the folder has the setting for Vercel.
+
+## The data is licensed
+
+- Never commit anything from `data/`, and never put GRID's original files online.
+- The dev server reads the files from `data/export/` and only accepts connections from this computer.
+- `npm run build` never includes match data, so a build on its own shows "Data not found".
+- Tests use made-up data only.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Runs the app with the data |
+| `npm run maps` | Builds the map shapes |
+| `npm run events` | Adds setups, after-plant data, the Odin, patches and agents |
+| `npm run league` | Joins all teams, to compare one with the rest |
+| `npm run backtest` | Checks for every team whether earlier habits came back in the next match |
+| `npm run demo` | Builds the online demo into `data/demo/` |
+| `npm test` | Runs the tests |
+| `npm run typecheck` | Checks types |
+| `npm run build` | Checks types and builds to `web/dist` |
+
+## Where things are
+
+- `src/config.ts`: the app name, and every threshold and distance rule
+- `src/data/source.ts`: the only place that loads data
+- `src/lib/`: all calculations, without React
+- `src/lib/abilities.ts`: which abilities are traps, recon, smokes, stall or flashes
+- `src/lib/extras.ts`: joins the two data files of a team
+- `src/lib/outcomes.ts`: win rates, sites, time windows and who carries a weapon
+- `src/lib/league.ts`: compares a team with all others
+- `src/lib/backtest.ts`: checks habits against the latest match
+- `src/lib/replay.ts`: playback, big moments and the reasons behind them
+- `src/lib/plan.ts`: the suggestions in the game plan
+- `src/lib/coords.ts`: the one function that turns game positions into screen positions
+- `src/lib/callouts.ts`: location names, from the public list at valorant-api.com
+- `src/lib/labels.ts`: places the names on the floor without overlaps
+- `src/lib/traceMap.ts`: turns recorded positions into walls, boxes and plant zones
+- `src/components/Picker.tsx`: every dropdown. Pins are kept in the browser by `src/lib/pins.ts`
+- `server/matchData.ts`: serves `data/export` at `/data`, read-only
+- `scripts/build-map-shapes.ts`: builds the map shapes
+- `scripts/build-events.ts`: reads the match events
+
+SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP_FULL_NAME` in `src/config.ts` and the `<title>` in `index.html`.
+
+## How the numbers work
+
+- **When:** Setup is before the round starts. Players move their traps around while they wait, so only the last ones each player placed count.
+- **Positions:** always where the player stood. The match data doesn't say where an ability landed, so the app doesn't guess.
+- **Weapon positions:** from the start of the round to the plant, for players who started the round with the weapon. Hits and kills cover the whole round.
+- **When they're there:** out of the rounds in which someone with the weapon was alive in that part of the round, how many had them at that spot.
+- **Other teams:** the same spot, side and ability, for every other team in the data on that map. The share is out of rounds in which the ability was used at all, so teams with other agents don't lower it. It includes all their matches and patches.
+- **What sets them apart:** at least 15 points and 4 standard errors above the other teams.
+- **Plays forward:** each part of the map counts as attackers' ground if more attackers than defenders are there in the first 30 seconds, over all matches. A round counts when a defender takes the weapon there at any time before the plant.
+- **Did it hold in their last match:** top spots are found without the latest match and then counted in it. Over all teams with their last five matches per map, the spots came back in 44% of rounds, and other teams were at the same spots in 35%.
+- **Usual:** all rounds of the same team, map, side and matches.
+- **Game plan:** a site is only suggested with at least 5 rounds and a 10 point difference. An ability is only named when losses and wins differ by 2.6 standard errors. It shows that the two go together, not that one causes the other. The limits are in `src/config.ts`.
+- **Last 5:** the five most recent matches in which the team played that map.
+- **Top spots:** the busiest circles on the map that don't overlap. Each round counts once per spot. Each is named after the closest location name in the game.
+- **Heatmap:** each use spreads out as a soft dot, and colors compare every place with the busiest one. Point at the map to count what is within 500 units.
+- **Operator heatmap:** each player counts once per round in the same place. The spot list counts each round once per spot.
+- **Operator hits:** only shots that hit someone, with a line from the shooter to that player. A few hits with a recorded position far off the map are left out. The data has no misses. The Odin only shows kills.
+- **Replay odds:** the chance that the attackers show up next at each site, updated every 2 seconds. In between, odds and players slide from one update to the next. Pausing goes to the closest update.
+- **Big moments:** a site's odds moved at least 20 points within 4 seconds. The limits are in `src/config.ts`.
+- **Reasons for a jump:** how much each sign added after the jump, minus before it. With every reason saved, they add up to the whole jump. "What's usual at this time" is the part that comes from the clock alone.
+- **Reasons when paused:** compared with the usual odds on that map at that time. They show what the model used, not why the team went there. The small text under a reason comes from the match data, not from the model.
+- **What defenders knew:** the map view the replay starts in. It shows what the model had: attackers only where they last traded damage, about where smokes and walls landed, and the names of other abilities without a place. Real defenders also hear and see players, which the data doesn't have. "Everyone" shows all ten players and the spike.
+- **Early call:** one site is at 80% or more while at least half of the living attackers are still over 40 m from it. In test matches the model was right in 64% of those moments, against 42% for the map's usual site. About 1 in 5 rounds has one.
+- **Fair test or not:** each replay says whether the model learned from that round. Only rounds it never saw show how good it is.
+- **Only recorded data:** the export also has landing estimates for some abilities. Only the replays show them, as dashed circles. The app can show which way the player aimed, for abilities that go that way.
+
+## Data sources
+
+- Match data: GRID and Cloud9, from the hackathon's data repo
+- Location names: valorant-api.com
+
+## Fonts
+
+Silkscreen and Inter, both under the SIL Open Font License, installed through Fontsource.
