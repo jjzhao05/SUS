@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Scouting reports for VALORANT coaches, built from a team's past matches." />
+    <meta name="theme-color" content="#3D6A94" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%233D6A94' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23fff' d='M5 4h4v2h3v2h2v4H2V8h1V6h2z'/%3E%3C/svg%3E" />
+    <title>S.U.S.</title>
+    <script>
+      // Uses the saved choice, or the device's setting on a first visit. See src/lib/theme.ts.
+      ;(function () {
+        var theme = null
+        try {
+          theme = localStorage.getItem('scouting.theme')
+        } catch (e) {}
+        if (theme !== 'dark' && theme !== 'light') {
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        }
+        document.documentElement.dataset.theme = theme
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
