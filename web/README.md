@@ -4,7 +4,8 @@ Scouting reports for VALORANT coaches, for Category 1 of the hackathon. It combi
 
 1. **Opponent:** pick a team, a map and how many matches to use. Cloud9 and Cloud9 GC are one click away, to scout ourselves.
 2. **Habits:** maps of where they use abilities, the Operator and the Odin, with traps first. The rounds behind the numbers are listed at the bottom.
-3. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It shows what sets the team apart from all others, and whether their habits held in their latest match. It prints on two pages.
+3. **Replay:** plays one of their past attack rounds, with the model's odds for each site, the reasons when the odds jump, and where they really went.
+4. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It shows what sets the team apart from all others, and whether their habits held in their latest match. It prints on two pages.
 
 What each view answers:
 
@@ -19,8 +20,10 @@ What each view answers:
 | Do these habits last? | Game plan, "Did it hold in their last match?" |
 | Which rounds is this based on? | "Rounds" at the bottom of Habits |
 | Where are they weakest? | Game plan |
+| Can we trust the model? | Replay |
+| Why did the odds change? | Replay, big moments |
 
-What's next and Replay are planned in `src/steps.ts`. They stay hidden until they work.
+What's next is planned in `src/steps.ts`. It stays hidden until it works.
 
 ## Run it
 
@@ -47,9 +50,10 @@ The app reads `data/export/` in the root of this repo. Git ignores that folder, 
 ```
 python build_dataset.py
 python habits.py --all
+python replays.py --per-team 10
 ```
 
-This writes `teams.json`, `maps.json` and `habits/<team id>.json`.
+This writes `teams.json`, `maps.json` and `habits/<team id>.json`, then `rounds.json` and `rounds/<round id>.json` for the Replay page. The replays need the trained model and take a few hours.
 
 3. From `web/`, run `npm run maps`. It traces the walls and plant zones from where players walked and planted in `data/processed/`, and writes `data/export/map-shapes.json`. Run it again whenever the export changes. Without that file the app still works, but shows a plain grid.
 
@@ -94,6 +98,7 @@ The folder only has files made by our own scripts. The organizers allow showing 
 - `src/lib/outcomes.ts`: win rates, sites, time windows and who carries a weapon
 - `src/lib/league.ts`: compares a team with all others
 - `src/lib/backtest.ts`: checks habits against the latest match
+- `src/lib/replay.ts`: playback, big moments and the reasons behind them
 - `src/lib/plan.ts`: the suggestions in the game plan
 - `src/lib/coords.ts`: the one function that turns game positions into screen positions
 - `src/lib/callouts.ts`: location names, from the public list at valorant-api.com
@@ -123,7 +128,14 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **Heatmap:** each use spreads out as a soft dot, and colors compare every place with the busiest one. Point at the map to count what is within 500 units.
 - **Operator heatmap:** each player counts once per round in the same place. The spot list counts each round once per spot.
 - **Operator hits:** only shots that hit someone, with a line from the shooter to that player. A few hits with a recorded position far off the map are left out. The data has no misses. The Odin only shows kills.
-- **Only recorded data:** the export also has landing estimates for some abilities. The app doesn't show them. It can show which way the player aimed, for abilities that go that way.
+- **Replay odds:** the chance that the attackers show up next at each site, updated every 2 seconds. In between, odds and players slide from one update to the next. Pausing goes to the closest update.
+- **Big moments:** a site's odds moved at least 20 points within 4 seconds. The limits are in `src/config.ts`.
+- **Reasons for a jump:** how much each sign added after the jump, minus before it. With every reason saved, they add up to the whole jump. "What's usual at this time" is the part that comes from the clock alone.
+- **Reasons when paused:** compared with the usual odds on that map at that time. They show what the model used, not why the team went there. The small text under a reason comes from the match data, not from the model.
+- **What defenders knew:** the map view the replay starts in. It shows what the model had: attackers only where they last traded damage, about where smokes and walls landed, and the names of other abilities without a place. Real defenders also hear and see players, which the data doesn't have. "Everyone" shows all ten players and the spike.
+- **Early call:** one site is at 80% or more while at least half of the living attackers are still over 40 m from it. In test matches the model was right in 64% of those moments, against 42% for the map's usual site. About 1 in 5 rounds has one.
+- **Fair test or not:** each replay says whether the model learned from that round. Only rounds it never saw show how good it is.
+- **Only recorded data:** the export also has landing estimates for some abilities. Only the replays show them, as dashed circles. The app can show which way the player aimed, for abilities that go that way.
 
 ## Data sources
 

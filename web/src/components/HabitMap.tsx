@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { HEAT_STEP, PLAYER_HEAT } from '../config.ts'
 import type { MapInfo, MapShapesFile, OperatorHit, XY } from '../data/types.ts'
-import { createProjection, drawnArea } from '../lib/coords.ts'
+import { createProjection, drawnArea, type Projection } from '../lib/coords.ts'
 import { countNear, heatColor, heatField, type Color, type HeatField } from '../lib/heat.ts'
 import { CALLOUTS, type Callout } from '../lib/callouts.ts'
 import { centered, placeLabels, rasterFloor, tagPositions, type LabelStyle } from '../lib/labels.ts'
@@ -23,6 +23,7 @@ interface Props {
   /** Text for a number of marks, such as "3 uses". */
   unit: (n: number) => string
   legend?: ReactNode
+  children?: (projection: Projection) => ReactNode
 }
 
 const GRID_LINE = 1000
@@ -33,7 +34,7 @@ const TAG_SIZE = 24
 /** Far enough from the center that a number tag doesn't cover a small spot. */
 const TAG_REACH = 900
 
-export function HabitMap({ map, info, shapes, marks, spots, selected, hits, facing, description, unit, legend }: Props) {
+export function HabitMap({ map, info, shapes, marks, spots, selected, hits, facing, description, unit, legend, children }: Props) {
   const [pointer, setPointer] = useState<XY | null>(null)
   const shape = shapes?.maps[map] ?? null
 
@@ -201,6 +202,7 @@ export function HabitMap({ map, info, shapes, marks, spots, selected, hits, faci
                 {i + 1}
               </span>
             ))}
+            {children?.(projection)}
             {pointer && here > 0 && (
               <span className="map-tip" style={tipPosition(percentPosition([pointer[0] + PLAYER_HEAT.reach, pointer[1]]))}>
                 <b>{unit(here)} here</b>

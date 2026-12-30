@@ -32,6 +32,7 @@ export interface ReportParams {
   facing: boolean
   /** The chosen top spot, counted from 1. */
   spot: number | null
+  round: string | null
 }
 
 export const DEFAULTS: ReportParams = {
@@ -51,6 +52,7 @@ export const DEFAULTS: ReportParams = {
   hits: false,
   facing: false,
   spot: null,
+  round: null,
 }
 
 const ID = /^[a-z0-9'/._-]{1,80}$/i
@@ -80,6 +82,7 @@ export function parseParams(search: URLSearchParams): ReportParams {
     hits: search.get('hits') === '1',
     facing: search.get('facing') === '1',
     spot: ['1', '2', '3'].includes(search.get('spot') ?? '') ? Number(search.get('spot')) : null,
+    round: id(search.get('round')),
   }
 }
 
@@ -105,6 +108,7 @@ export function toSearch(p: ReportParams): string {
     if (p.hits) search.set('hits', '1')
   }
   if (p.spot) search.set('spot', String(p.spot))
+  if (p.round) search.set('round', p.round)
   return `?${search}`
 }
 

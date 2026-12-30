@@ -12,8 +12,8 @@ const from = new URL('../../data/export/', import.meta.url)
 const to = new URL('../../data/demo/', import.meta.url)
 
 /** Everything the app loads. Anything else in data/export stays here. */
-const SINGLE = ['teams.json', 'maps.json', 'map-shapes.json', 'operator-targets.json']
-const FOLDERS = ['habits', 'extras', 'league']
+const SINGLE = ['teams.json', 'maps.json', 'map-shapes.json', 'operator-targets.json', 'rounds.json']
+const FOLDERS = ['habits', 'extras', 'league', 'rounds']
 
 const files = [...SINGLE]
 for (const folder of FOLDERS) {
@@ -29,8 +29,8 @@ for (const file of files) {
   const content = JSON.parse(await readFile(new URL(file, from), 'utf8').catch(() => {
     throw new Error(`${file} is missing. See web/README.md.`)
   }))
-  // The app doesn't use the landing estimates.
-  if (file.startsWith('habits/')) for (const use of content.abilities) delete use.landing_estimate_xy
+  // The replays only use the landing estimates of attackers.
+  if (file.startsWith('habits/')) for (const use of content.abilities) if (use.side !== 'attack' || !use.landing_estimate_xy) delete use.landing_estimate_xy
   const packed = gzipSync(JSON.stringify(content), { level: 9 })
   size += packed.length
   await writeFile(new URL(`data/${file}.bin`, to), packed)

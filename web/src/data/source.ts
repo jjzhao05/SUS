@@ -1,5 +1,6 @@
 import { withExtras, type TeamFile } from '../lib/extras.ts'
-import type { ExtrasFile, Habits, LeagueFile, MapShapesFile, MapsFile, OperatorTargetsFile, Team } from './types.ts'
+import { withEveryReason } from '../lib/replay.ts'
+import type { ExtrasFile, Habits, LeagueFile, MapShapesFile, MapsFile, OperatorTargetsFile, Replay, ReplayList, Team } from './types.ts'
 
 /** The only place that knows where data comes from. */
 const BASE = '/data'
@@ -96,6 +97,14 @@ const loadExtras = (teamId: string) =>
     if (error instanceof DataError && error.kind === 'missing') return null
     throw error
   })
+
+export const loadReplayList = () => load<ReplayList>('rounds.json', isRecord)
+
+export const loadReplay = (round: string) =>
+  load<Replay>(
+    `rounds/${round}.json`,
+    (v) => isRecord(v) && [v.players, v.snapshots].every((list) => Array.isArray(list) && list.length > 0),
+  ).then(withEveryReason)
 
 const teams = new Map<string, Promise<Habits>>()
 
