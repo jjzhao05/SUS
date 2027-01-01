@@ -10,9 +10,9 @@ const points = (share: number) => Math.round(share * 100)
 const nameOf = (outcome: Outcome) => (outcome === 'nowhere' ? 'No site' : outcome)
 
 const SPLIT_NOTE: Record<Split, string> = {
-  train: 'The model learned from this match, so its odds look better than they really are.',
-  val: 'The model was tuned on this match, so its odds can look better than they really are.',
-  test: 'The model never saw this match before, so this is a fair test.',
+  train: 'Training match: odds look better than they are',
+  val: 'Tuning match: odds can look better than they are',
+  test: 'Match not used in training',
 }
 
 interface Props {
@@ -36,10 +36,7 @@ export function ReplayDetails({ replay, info, frame, kills, casts, t, over }: Pr
     <>
       <div>
         {over ? <Result replay={replay} /> : (
-          <>
-            <p className="muted">Where will they attack?</p>
-            <h2 className="panel-answer">{top === 'nowhere' ? 'No site yet' : `Most likely ${top}`}</h2>
-          </>
+          <h2 className="panel-answer">{top === 'nowhere' ? 'No site yet' : `Most likely ${top}`}</h2>
         )}
         <ul className="odds">
           {outcomesOf(snapshots[0]!).map((outcome) => (
@@ -50,7 +47,7 @@ export function ReplayDetails({ replay, info, frame, kills, casts, t, over }: Pr
             </li>
           ))}
         </ul>
-        {over && <p className="muted">The model's last odds, at {clock(now.t)}</p>}
+        {over && <p className="muted">Last odds, {clock(now.t)}</p>}
       </div>
       {!over && <Reasons replay={replay} index={index} casts={casts} info={info} />}
       {replay.tracks && <Kills replay={replay} kills={kills} t={t} all={over} />}
@@ -70,17 +67,17 @@ function Result({ replay }: { replay: Replay }) {
   const last = favorite(snapshots.at(-1)!)
   return (
     <div role="status">
-      <p className="muted">{planted !== null ? `Planted at ${clock(planted)}` : 'The spike was not planted'}</p>
-      <h2 className="panel-answer">{site ? `They attacked ${site}` : 'They never reached a site'}</h2>
+      <p className="muted">{planted !== null ? `Planted at ${clock(planted)}` : 'No plant'}</p>
+      <h2 className="panel-answer">{site ? `They attacked ${site}` : 'No site reached'}</h2>
       <p>
-        {replay[replay.attack_won ? 'attack' : 'defense'].name} {planted !== null ? 'went on to win' : 'won'} the round.
+        {replay[replay.attack_won ? 'attack' : 'defense'].name} won the round
       </p>
       <p>
         {since === null
-          ? `The model's last pick was ${last === 'nowhere' ? 'no site' : last}, which was wrong.`
+          ? `Model wrong: last pick ${last === 'nowhere' ? 'no site' : last}`
           : since === snapshots[0]!.t
-            ? 'The model had it right all round.'
-            : `The model had it right from ${clock(since)}.`}
+            ? 'Model right all round'
+            : `Model right from ${clock(since)}`}
       </p>
     </div>
   )
@@ -92,7 +89,7 @@ function Reasons({ replay, index, casts, info }: { replay: Replay; index: number
     <div className="why">
       <h3>Why {site === 'nowhere' ? 'no site' : site}?</h3>
       <p className="muted">
-        Usually {points(before)}% at this time.{helped.length > 0 ? ' What changed it:' : ' Nothing changed it much.'}
+        Usual at this time: {points(before)}%
       </p>
       <ul className="facts reasons">
         {helped.map(({ sign, change }) => {

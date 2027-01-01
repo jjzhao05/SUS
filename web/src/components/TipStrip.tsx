@@ -30,11 +30,11 @@ export function TipStrip({ tips, open, pointed, onPoint, onOpen, legend }: Props
   return (
     <section className="time-bar" aria-label="When to expect each tip">
       <div className="time-head">
-        <h2>When to expect it</h2>
+        <h2>Timing</h2>
         <div className="map-key muted">{legend}</div>
       </div>
       {timed.length === 0 ? (
-        <p className="muted">None of these tips has a time.</p>
+        <p className="muted">No set times</p>
       ) : (
         <>
           <div className="lanes">

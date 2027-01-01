@@ -46,7 +46,7 @@ export function ShareBar({ label, share, note, compare, top }: ShareBarProps) {
 
 interface MessageProps {
   title: string
-  children: ReactNode
+  children?: ReactNode
   action?: ReactNode
   as?: 'h1' | 'h2'
   role?: 'alert' | 'status'
@@ -56,7 +56,7 @@ export function Message({ title, children, action, as: Heading = 'h2', role }: M
   return (
     <div className="card message" role={role}>
       <Heading className="card-title">{title}</Heading>
-      <p>{children}</p>
+      {children && <p>{children}</p>}
       {action}
     </div>
   )
@@ -104,10 +104,16 @@ export function Notice({ children }: { children: ReactNode }) {
   )
 }
 
+export const LineKey = ({ children }: { children: ReactNode }) => (
+  <p className="line-key muted">
+    <i aria-hidden="true" /> {children}
+  </p>
+)
+
 export function Credits() {
   return (
     <footer className="footer">
-      {APP_NAME} stands for {APP_FULL_NAME}. Match data: GRID and Cloud9. Location names, agent pictures and icons: valorant-api.com. The pictures and icons belong to Riot Games, which doesn't endorse this app.
+      {APP_NAME}: {APP_FULL_NAME}. Match data: GRID and Cloud9. Art: Riot Games, via valorant-api.com. Not endorsed by Riot Games.
     </footer>
   )
 }

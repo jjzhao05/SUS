@@ -25,9 +25,6 @@ export const MAP_PADDING = 500
 export const SPOT_RADIUS = 1000
 export const SPOT_COUNT = 3
 
-/** The top spot needs at least this share before it is called a favorite. */
-export const FAVORITE_SHARE = 0.15
-
 /** A suggestion in the game plan needs this many rounds behind it, and a difference of this share. */
 export const PLAN_ROUNDS = 5
 export const PLAN_GAP = 0.1

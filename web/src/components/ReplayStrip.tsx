@@ -138,7 +138,7 @@ export function ReplayStrip({ replay, t, end, playing, speed, pauses, moments, k
         </label>
       </div>
       <div className="odds-head">
-        <p aria-live="polite">{explained ? explained.text : 'Odds for each site'}</p>
+        <p aria-live="polite">{explained ? explained.text : 'Site odds'}</p>
         <div className="map-key muted">
           {legend}
           <span>

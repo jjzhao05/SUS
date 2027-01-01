@@ -91,7 +91,7 @@ export function ReplayMap({ map, info, shapes, replay, scene, names, onNames }: 
 export function SceneKey({ smokes, seen }: { smokes: boolean; seen: boolean }) {
   return (
     <>
-      {smokes && <span>Smoke spots are estimated</span>}
+      {smokes && <span>Smokes estimated</span>}
       {seen ? (
         <span>Dashed: last seen here</span>
       ) : (

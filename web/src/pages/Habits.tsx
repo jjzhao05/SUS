@@ -21,7 +21,7 @@ import {
 import { inRounds, kindsIn, options, playerLabels, selectSample, settings, type Option } from '../lib/filters.ts'
 import { openLeague } from '../lib/league.ts'
 import { facingLines, operatorHits, operatorRoundMarks, operatorRounds, roundMarks } from '../lib/marks.ts'
-import { count, possessive, readable, SIDE_LABEL, sidePhrase } from '../lib/names.ts'
+import { count, readable, SIDE_LABEL, sidePhrase } from '../lib/names.ts'
 import { forwardRounds, roundsOf, usedTogether } from '../lib/outcomes.ts'
 import { FIRST_KINDS, matchChoices, toSearch, type ReportParams, type Where } from '../lib/params.ts'
 import { lineup } from '../lib/plan.ts'
@@ -29,7 +29,6 @@ import { saveRecent } from '../lib/recent.ts'
 import { scores } from '../lib/score.ts'
 import { describeSpot, distance, PLAYER_SPOT, topSpots } from '../lib/spots.ts'
 import { outOf } from '../lib/stats.ts'
-import { takeaway } from '../lib/summary.ts'
 import { inRange, roundsPerStep, timeSteps, type TimeRange } from '../lib/times.ts'
 
 export function HabitsPage() {
@@ -250,13 +249,12 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
 
   const hidden = [view === 'odin', !isWeapon && when !== 'all', !isWeapon && ability, comp, patch, facing.length > 0, showHits].filter(Boolean).length
   const compItems = useMemo(() => withRounds(choices.comps).map((c) => ({ ...c, agents: c.value.split('_') })), [choices])
-  const phrase = sidePhrase(side)
   const who = picked?.length === 1 ? label(picked[0]!) : habits.name
-  const title = `${who}: ${what} ${phrase}`
+  const title = `${who}: ${what} ${sidePhrase(side)}`
 
   return (
     <ReportFrame
-      title="Where do they use utility?"
+      title="Habits"
       team={habits.name}
       map={map}
       basis={`${matchesText(matches, sample.matches, Boolean(patch || comp))}, ${count(sample.rounds.length, 'round')}`}
@@ -312,19 +310,19 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
                   checked={view === 'odin'}
                   onChange={(e) => restart({ view: e.target.checked ? 'odin' : 'operator', players: null, agent: null, time: null })}
                 />
-                Show the Odin
+                Odin
               </label>
             )}
             {isWeapon && hits.hits.length > 0 && (
               <label className="check">
                 <input type="checkbox" checked={params.hits} onChange={(e) => change({ hits: e.target.checked }, true)} />
-                {view === 'odin' ? `Show kills (${hits.kills})` : `Show hits (${hits.hits.length})`}
+                {view === 'odin' ? `Kills (${hits.kills})` : `Hits (${hits.hits.length})`}
               </label>
             )}
             {!isWeapon && ability && isAimed(ability) && (
               <label className="check">
                 <input type="checkbox" checked={facing.length > 0} onChange={(e) => change({ facing: e.target.checked, where: 'stood' })} />
-                Show aim direction on the heatmap
+                Aim direction
               </label>
             )}
             {!isWeapon && found.abilities.length > 0 && (
@@ -374,7 +372,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
           tip={(groups, touch) => <SpotTip groups={groups} touch={touch} facts={facts} />}
         />
         <TimeBar
-          title={focus?.place ?? (isWeapon ? 'Time in round' : 'When they use it')}
+          title={focus?.place ?? (isWeapon ? 'Time in round' : 'Time used')}
           steps={steps}
           rounds={perStep}
           total={playedRounds}
@@ -412,10 +410,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
             }}
           />
         ) : picked?.length === 0 ? (
-          <div>
-            <h2>Pick a player</h2>
-            <p className="muted">Choose one or more on the left, or check "Select all".</p>
-          </div>
+          <h2>Pick a player</h2>
         ) : uses.length === 0 ? (
           <NothingFound
             title={isWeapon ? `No ${weapon} rounds here` : kinds.length === 0 ? 'Pick some utility' : picked?.length === 1 ? `${who} used none of this here` : 'None of this utility here'}
@@ -431,34 +426,25 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
         ) : (
           <div>
             <h2>{exact ? 'Most used spots' : 'Most common habits'}</h2>
+            <p className="muted">{isWeapon ? 'Times: usual arrival' : 'Times: middle 50% of uses'}</p>
             {listed.length > 0 ? (
               <SpotList groups={listed} facts={facts} most={exact ? listed[0]!.rounds : null} onOpen={choose} onPoint={setPointed} />
             ) : (
               <p className="muted">
-                No exact spot was used in {REPEATED} or more rounds.{' '}
+                No spot used in {REPEATED}+ rounds{' '}
                 <button type="button" className="text-button" onClick={() => restart({ where: 'stood' })}>
-                  Show the heatmap
+                  Show heatmap
                 </button>
               </p>
             )}
-            <p className="muted panel-note">
-              {isWeapon ? 'Times show when they usually get to the spot.' : 'Half of the uses fall inside the time shown.'}
-            </p>
           </div>
         )}
         {coarse && uses.length > 0 && (
-          <p className="muted">VCT Americas 2025 matches have about one recorded position a second, not five. Spots are less exact when the player was moving.</p>
+          <p className="muted">VCT Americas 2025: about 1 position per second, not 5</p>
         )}
         {uses.length > 0 && (
           <MoreDetails
             {...{ habits, sample, info, side, view, weapon, label, league, timed, entries: found.entries, top, total, others, spot, ability, open }}
-            sentence={takeaway({
-              favorite: isWeapon ? `${possessive(who)} favorite ${weapon} spot` : `${possessive(who)} favorite spot for ${inText === 'this utility' ? 'utility' : inText}`,
-              side: phrase,
-              spots: top,
-              total,
-              unit: 'rounds',
-            })}
             onSpot={(n) => restart({ where: where === 'landed' ? where : 'stood', spot: n })}
           />
         )}
@@ -478,11 +464,11 @@ function Key({ where, open, uses, empty }: { where: Where; open: Group | null; u
     return (
       <>
         <span>
-          <i className="key-use" /> Where they stood
+          <i className="key-use" /> Player position
         </span>
         {open.kind === 'smoke' && (
           <span>
-            <i className="key-land" /> About where it landed (estimated)
+            <i className="key-land" /> Landing spot (estimated)
           </span>
         )}
         {open.facing && (
@@ -491,7 +477,7 @@ function Key({ where, open, uses, empty }: { where: Where; open: Group | null; u
               <circle r="12" />
               <path d="M14-8 23 0 14 8Z" />
             </svg>
-            Which way they faced
+            Facing
           </span>
         )}
       </>
@@ -502,12 +488,12 @@ function Key({ where, open, uses, empty }: { where: Where; open: Group | null; u
   const smokes = uses.filter((u) => u.ability && kindOf(u.ability) === 'smokes').length
   const text =
     where === 'landed'
-      ? 'Smokes and walls show an estimated landing spot, the rest where the player stood'
+      ? 'Smokes and walls: estimated landing'
       : where === 'stood' || away === 0
-        ? 'Shows where the player stood'
+        ? 'Player position'
         : away === uses.length
-          ? 'Smokes show about where they land'
-          : `${away < smokes ? 'Most smokes' : 'Smokes'} show about where they land, the rest where the player stood`
+          ? 'Estimated landing'
+          : `${away < smokes ? 'Most smokes' : 'Smokes'}: estimated landing`
   return (
     <>
       <span>{text}</span>
@@ -576,12 +562,11 @@ interface MoreDetailsProps {
   spot: number | null
   ability: string | null
   open: Group | null
-  sentence: string | null
   onSpot: (spot: number | null) => void
 }
 
 /** The cards that go deeper than the map. */
-function MoreDetails({ habits, sample, info, side, view, weapon, label, league, timed, entries, top, total, others, spot, ability, open, sentence, onSpot }: MoreDetailsProps) {
+function MoreDetails({ habits, sample, info, side, view, weapon, label, league, timed, entries, top, total, others, spot, ability, open, onSpot }: MoreDetailsProps) {
   const isWeapon = view !== 'abilities'
   // The open spot's rounds, or all of them.
   const rounds = roundsOf(open?.uses ?? (isWeapon ? timed.entries.filter((e) => e.had_at_start && e.positions.length > 0) : timed.uses), sample.rounds)
@@ -606,7 +591,6 @@ function MoreDetails({ habits, sample, info, side, view, weapon, label, league, 
             </h2>
             <span className="muted">{outOf(total, sample.rounds.length)} rounds</span>
           </div>
-          <p className="muted">{sentence}</p>
           <TopSpots spots={top} total={total} others={others} chosen={spot} onChoose={onSpot} />
         </section>
         {isWeapon ? (

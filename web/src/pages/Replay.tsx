@@ -27,7 +27,7 @@ const VIEWS: { value: ReplayView; label: string }[] = [
   { value: 'everyone', label: 'Everyone' },
   { value: 'defenders', label: 'What defenders knew' },
 ]
-const TITLE = 'Watch a real round'
+const TITLE = 'Replay'
 
 function Rounds(data: ReportData) {
   const { habits, map, maps } = data
@@ -51,7 +51,6 @@ function Rounds(data: ReportData) {
         list.status === 'ready' && (
           <div role="status">
             <h2>No replays</h2>
-            <p className="muted">There are no replays of {habits.name} on attack yet.</p>
           </div>
         )
       }
@@ -107,7 +106,7 @@ function Watch({ habits, maps, shapes, params, rounds }: ReportData & { rounds: 
       title={TITLE}
       team={habits.name}
       map={map}
-      basis={`${count(rounds.length, 'attack round')} to pick from`}
+      basis={count(rounds.length, 'attack round')}
       filters={
         <>
           <Segments label="Show" value={view} choices={VIEWS} onChange={setView} />
@@ -232,7 +231,9 @@ const RoundPicker = memo(function RoundPicker({ habits, rounds, chosen, onChange
   return (
     <>
       <div role="group" aria-labelledby="rounds-title">
-        <h2 id="rounds-title">Round</h2>
+        <h2 id="rounds-title" className="round-head">
+          <span>Site</span> <span>Round</span> <span>Result</span>
+        </h2>
         <div className="choice-list" ref={list}>{here.map(row)}</div>
       </div>
       {elsewhere.length > 0 && (
@@ -241,7 +242,6 @@ const RoundPicker = memo(function RoundPicker({ habits, rounds, chosen, onChange
           <div className="choice-list">{elsewhere.map(row)}</div>
         </div>
       )}
-      <p className="muted small-note">The letter is the site they attacked.</p>
     </>
   )
 }, (a, b) => a.habits === b.habits && a.rounds === b.rounds && a.chosen === b.chosen)

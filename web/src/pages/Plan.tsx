@@ -6,7 +6,7 @@ import { PlanMap, type PlanMapHandle } from '../components/PlanMap.tsx'
 import { PlanPaper, SIDE_TITLE } from '../components/PlanPaper.tsx'
 import { MatchFilter, matchesText, ReportFrame, ReportPage, type ReportData } from '../components/Report.tsx'
 import { TipStrip } from '../components/TipStrip.tsx'
-import { Notice, ShareBar } from '../components/ui.tsx'
+import { LineKey, Notice, ShareBar } from '../components/ui.tsx'
 import { FEW_ROUNDS } from '../config.ts'
 import { loadLeague, loadOdds } from '../data/source.ts'
 import type { Side } from '../data/types.ts'
@@ -83,7 +83,7 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
   return (
     <>
       <ReportFrame
-        title="What should we do?"
+        title="Game plan"
         team={habits.name}
         map={map}
         basis={basis}
@@ -93,10 +93,10 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
             <MatchFilter value={matches} onChange={(m) => change({ matches: m })} />
             <div>
               <h2>
-                <label htmlFor="notes">Our notes</label>
+                <label htmlFor="notes">Notes</label>
               </h2>
-              <textarea id="notes" rows={7} placeholder="Anything the team should remember" value={notes} onChange={(e) => setNotes(e.target.value)} />
-              {!fits && <Notice>These notes are too long for one page, so the end won't print.</Notice>}
+              <textarea id="notes" rows={7} value={notes} onChange={(e) => setNotes(e.target.value)} />
+              {!fits && <Notice>Too long for one page. The end won't print.</Notice>}
             </div>
           </>
         }
@@ -121,7 +121,7 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
               legend={
                 heat.length > 0 && (
                   <>
-                    {heat.some((t) => t.estimated) && <span>Smoke spots are estimated</span>}
+                    {heat.some((t) => t.estimated) && <span>Smokes estimated</span>}
                     <span className="key-heat">
                       Rarely <i className="key-ramp" /> Most often
                     </span>
@@ -135,10 +135,7 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
           <>
             <div>
               <div className="plan-head">
-                <div>
-                  <p className="muted">{SIDE_TITLE[side]}</p>
-                  <h2 className="panel-answer">Our plan</h2>
-                </div>
+                <h2 className="panel-answer">{SIDE_TITLE[side]}</h2>
                 <button type="button" className="button print-button" onClick={() => window.print()}>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z" />
@@ -146,9 +143,9 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
                   Print
                 </button>
               </div>
-              {rounds.length > 0 && rounds.length < FEW_ROUNDS && <Notice>Only {count(rounds.length, 'round')}, so this can easily change.</Notice>}
+              {rounds.length > 0 && rounds.length < FEW_ROUNDS && <Notice>Only {count(rounds.length, 'round')}</Notice>}
               {tips.length === 0 ? (
-                <p className="plan-none muted">{rounds.length === 0 ? 'They have no rounds on this side in these matches.' : 'Not enough rounds for a clear tip.'}</p>
+                <p className="plan-none muted">{rounds.length === 0 ? 'No rounds on this side' : 'Not enough rounds'}</p>
               ) : (
                 <ol className="tips">
                   {tips.map((tip, i) => (
@@ -160,12 +157,12 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
               )}
               {chosen !== null && (
                 <button type="button" className="text-button" onClick={() => choose(null)}>
-                  Show all tips on the map
+                  Show all tips
                 </button>
               )}
               {odds.status === 'error' && (
                 <p className="muted">
-                  We couldn't load when they reach a site.{' '}
+                  Arrival times didn't load.{' '}
                   <button type="button" className="text-button" onClick={odds.retry}>
                     Try again
                   </button>
@@ -174,9 +171,8 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
             </div>
             <div className="sections">
               <Section title="Win rate by site">
-                <p className="muted">
-                  They won {outOf(won.part, won.whole)} rounds on this side.{league && ' The white line is how often other teams win there.'}
-                </p>
+                <p className="muted">Won {outOf(won.part, won.whole)} rounds</p>
+                {league && <LineKey>Other teams</LineKey>}
                 <ul className="bars">
                   {sites.filter((s) => s.won.whole > 0).map(({ site, won }) => {
                     const others = league?.sites(side, site).won
@@ -196,12 +192,13 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
               <Section title="Players and agents">
                 <Lineup players={players} label={label} />
               </Section>
-              <Section title="Did it hold in their last match?">
+              <Section title="Last match check">
                 {check && held.length > 0 ? (
                   <>
                     <p className="muted">
-                      Top spots from earlier matches, checked against {check.match.opponent_name} on {readableDate(check.match.date)}. The white line is how often before.
+                      vs {check.match.opponent_name}, {readableDate(check.match.date)}
                     </p>
+                    <LineKey>Earlier matches</LineKey>
                     <ul className="bars">
                       {held.map(({ kind, spot, before, latest }) => {
                         const others = league?.abilityAt({ side, kinds: [kind], ability: null, when: 'all' }, spot)
@@ -219,13 +216,13 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
                     </ul>
                   </>
                 ) : (
-                  <p className="muted">Not enough rounds on this side to check.</p>
+                  <p className="muted">Not enough rounds</p>
                 )}
               </Section>
-              <Section title="What sets them apart">
+              <Section title="Unusual spots">
                 {unusual.length > 0 ? (
                   <>
-                    <p className="muted">How often they use an ability from this spot. The white line is how often other teams do.</p>
+                    <LineKey>Other teams</LineKey>
                     <ul className="bars">
                       {unusual.map(({ ability, place, mine, others }) => (
                         <ShareBar
@@ -240,7 +237,7 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
                     </ul>
                   </>
                 ) : (
-                  <p className="muted">{league ? 'Nothing here is clearly different from other teams.' : 'There is no data from other teams on this map.'}</p>
+                  <p className="muted">{league ? 'None' : 'No data from other teams'}</p>
                 )}
               </Section>
             </div>
@@ -267,7 +264,7 @@ function TipRow({ tip: { text, when, evidence, at }, number, pressed, pointed, o
       <span className="tip-number">{number}</span>
       <span>
         <b>{text}</b>
-        {when !== undefined && <strong>{spanText(when)}</strong>}
+        {when && <strong>{spanText(when)}</strong>}
         <small>{evidence}</small>
       </span>
     </>

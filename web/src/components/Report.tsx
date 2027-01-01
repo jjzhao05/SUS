@@ -9,7 +9,7 @@ import { parseParams, type MatchWindow, type ReportParams } from '../lib/params.
 import { Segments } from './Choices.tsx'
 import { Grip } from './Grip.tsx'
 import { Shell } from './Shell.tsx'
-import { Credits, ErrorMessage, Loading, Message, usePageTitle } from './ui.tsx'
+import { ErrorMessage, Loading, Message, usePageTitle } from './ui.tsx'
 
 export const loadMapFiles = () => Promise.all([loadMaps(), loadMapShapes(), loadOperatorTargets()])
 
@@ -36,9 +36,7 @@ export function ReportPage({ name, children }: { name: string; children: (data: 
   if (!params.team) {
     return (
       <Shell title={name}>
-        <Message title="No opponent picked" action={pick}>
-          Choose a team and a map first.
-        </Message>
+        <Message title="No opponent picked" action={pick} />
       </Shell>
     )
   }
@@ -102,7 +100,6 @@ type Sizes = Record<'left' | 'right' | 'below', number | null>
 let kept: Sizes = { left: null, right: null, below: null }
 
 interface FrameProps {
-  /** The question this page answers. */
   title: string
   team: string
   map: string
@@ -128,19 +125,16 @@ export function ReportFrame({ title, team, map, basis, filters, middle, details,
     <div className="panes" style={{ '--left': pixels(sizes.left), '--right': pixels(sizes.right), '--below': pixels(sizes.below) } as React.CSSProperties}>
       <section className="pane-left" aria-label="Filters">
         <div>
-          <h1>{title}</h1>
-          <p className="muted">
-            {team} on {readable(map)}
-            <br />
-            {basis}
-          </p>
+          <h1 className="visually-hidden">
+            {title}: {team} on {readable(map)}
+          </h1>
+          <p className="basis">{basis}</p>
         </div>
         {filters}
       </section>
       <div className="pane-middle">{middle}</div>
       <section className="pane-right" aria-label="Details" ref={detailsRef}>
         {details}
-        <Credits />
       </section>
       <Grip side="left" label="Resize the filters" onSize={(px) => resize('left', px)} />
       <Grip side="right" label="Resize the details" below={below} onSize={(px) => resize(below ? 'below' : 'right', px)} />

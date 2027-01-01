@@ -10,7 +10,7 @@ import { spanText } from '../lib/times.ts'
 import { Lineup } from './Lineup.tsx'
 import { Teleporters } from './mapParts.tsx'
 
-export const SIDE_TITLE = { attack: 'When they attack', defense: 'When they defend' }
+export const SIDE_TITLE = { attack: 'Their attack', defense: 'Their defense' }
 
 /** Fits on US Letter and on A4, with the margins in styles.css. In pixels, 96 to the inch. */
 const PAGE = { width: 710, height: 965 }
@@ -71,14 +71,14 @@ export function PlanPaper({ team, map, info, shapes, basis, plans, players, labe
               <section key={side}>
                 <h2>{SIDE_TITLE[side]}</h2>
                 <PaperMap map={map} info={info} shapes={shapes} tips={suggestions} />
-                {suggestions.length === 0 && <p>{rounds.length === 0 ? 'No rounds on this side.' : 'Not enough rounds for a clear tip.'}</p>}
+                {suggestions.length === 0 && <p>{rounds.length === 0 ? 'No rounds on this side' : 'Not enough rounds'}</p>}
                 <ol>
                   {suggestions.map(({ text, when, evidence }, i) => (
                     <li key={text}>
                       <span className="tip-number">{i + 1}</span>
                       <div>
                         <b>{text}</b>
-                        {when !== undefined && <b>{spanText(when)}</b>}
+                        {when && <b>{spanText(when)}</b>}
                         <small>{evidence}</small>
                       </div>
                     </li>
@@ -87,14 +87,14 @@ export function PlanPaper({ team, map, info, shapes, basis, plans, players, labe
               </section>
             ))}
           </div>
-          {plans.some((p) => p.suggestions.some((s) => s.estimated)) && <small>Smoke and wall spots are estimated.</small>}
+          {plans.some((p) => p.suggestions.some((s) => s.estimated)) && <small>Smokes and walls estimated</small>}
           <div className="paper-foot">
             <section>
               <h3>Players and agents</h3>
               <Lineup players={players} label={label} />
             </section>
             <section>
-              <h3>Our notes</h3>
+              <h3>Notes</h3>
               {notes.trim() ? <p className="paper-notes">{notes}</p> : Array.from({ length: 5 }, (_, i) => <hr key={i} />)}
             </section>
           </div>

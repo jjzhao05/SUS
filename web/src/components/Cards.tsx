@@ -80,7 +80,7 @@ export function HoldTimes({ entries, spots }: { entries: OperatorEntry[]; spots:
   return (
     <section className="card" aria-labelledby="times-title">
       <h2 id="times-title" className="card-title">
-        When they're there
+        Time at each spot
       </h2>
       <table className="grid-table">
         <thead>

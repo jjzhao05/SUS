@@ -131,17 +131,17 @@ describe('game plan', () => {
     const { suggestions } = sidePlan({ habits: { ...habits, rounds: attacks, abilities: early, operators: held }, rounds: attacks, map: 'beta', info, arrived }, 'attack')
     expect(suggestions.map((s) => [s.text, s.when && spanText(s.when)])).toEqual([
       ['Be ready on A', '0:43–0:50'],
-      ['Paranoia near B early? Send help to B', '0:08'],
+      ['Paranoia near B: rotate to B', '0:08'],
       ['Strengthen A', '0:43–0:50'],
-      ['Watch for the Operator at Unnamed area', expect.stringMatching(/^From/)],
+      ['Operator at Unnamed area', expect.stringMatching(/^From/)],
     ])
-    expect(suggestions[1]!.evidence).toBe("They then attacked B in 6 of 7 rounds (86%). Usually it's 30%.")
+    expect(suggestions[1]!.evidence).toBe('Attacked B in 6 of 7 rounds (86%), usually 30%')
   })
   it('points to the weakest site and the traps, with the numbers', () => {
     const plan = sidePlan({ habits, rounds, map: 'beta', info }, 'defense')
     expect(plan.suggestions.map((s) => s.text)).toEqual(['Attack A', 'Clear traps near Unnamed area'])
-    expect(plan.suggestions[0]!.evidence).toBe('They won 2 of 10 rounds (20%) there and 80% elsewhere.')
-    expect(plan.suggestions[1]).toMatchObject({ evidence: 'Placed from there in 8 of 8 rounds with traps, mostly Trapwire.', when: { from: 10, to: 10 } })
+    expect(plan.suggestions[0]!.evidence).toBe('Won 2 of 10 rounds (20%), 80% elsewhere')
+    expect(plan.suggestions[1]).toMatchObject({ evidence: '8 of 8 rounds with traps, mostly Trapwire', when: { from: 10, to: 10 } })
   })
   it('suggests nothing without enough rounds', () => {
     expect(sidePlan({ habits, rounds: rounds.slice(8, 12), map: 'beta', info }, 'defense').suggestions).toEqual([])

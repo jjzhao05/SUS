@@ -5,7 +5,7 @@ import { MatchFilter, matchesText, ReportFrame, ReportPage, type ReportData } fr
 import { SiteMap, type SiteMapHandle } from '../components/SiteMap.tsx'
 import { ByScore, RoundTimes } from '../components/SpotPanel.tsx'
 import { TimeBar } from '../components/TimeBar.tsx'
-import { ErrorMessage, Loading, Notice, ShareBar } from '../components/ui.tsx'
+import { ErrorMessage, LineKey, Loading, Notice, ShareBar } from '../components/ui.tsx'
 import { FEW_ROUNDS } from '../config.ts'
 import { loadOdds } from '../data/source.ts'
 import type { Habits, SiteName } from '../data/types.ts'
@@ -19,7 +19,7 @@ import { matchChoices, toSearch, type ReportParams } from '../lib/params.ts'
 import { scores } from '../lib/score.ts'
 import { arrivals, elsewhereFirst, fitting, likeliest, signKey, SIGNS_SHOWN, siteShares, type SiteShare } from '../lib/sites.ts'
 import { outOf } from '../lib/stats.ts'
-import { moment, rangeLabel, roundsPerStep, timeSteps, usualTime, type TimeRange } from '../lib/times.ts'
+import { middleHalf, moment, rangeLabel, roundsPerStep, spanText, timeSteps, usualTime, type TimeRange } from '../lib/times.ts'
 
 export function SitesPage() {
   return <ReportPage name="Sites">{(data) => <Sites key={data.habits.team + data.map} {...data} />}</ReportPage>
@@ -28,12 +28,10 @@ export function SitesPage() {
 const STEPS = timeSteps(false)
 const NOTHING: never[] = []
 
-/** "usually 0:46–1:04" */
-function usually(times: number[]): string {
-  if (times.length === 1) return `at ${moment(times[0]!)}`
-  const text = usualTime(times)
+function timeAfter(times: number[]): string {
+  const span = middleHalf(times)
   // Keeps the two times on one line.
-  return text === 'No set time' ? 'at no set time' : `usually ${text.replace('–', '\u2060–\u2060')}`
+  return span ? `, ${spanText(span).replace('–', '\u2060–\u2060')}` : ''
 }
 const signName = (sign: Sign) => `${readable(sign.ability)} near ${sign.near}`
 
@@ -84,12 +82,12 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
   const filtered = sign !== null || range !== null
   const nowhere = sample.rounds.length - attacked.length
 
-  const when = [sign && `After ${signName(sign)}, ${usually(sign.uses.map((u) => u.t))}`, range && `${sign ? 'getting there' : 'When they get there'} at ${rangeLabel(range)}`]
-  const heading = when.filter(Boolean).join(', ') || 'Most likely site'
+  const when = [sign && `After ${signName(sign)}${timeAfter(sign.uses.map((u) => u.t))}`, range && `${sign ? 'arriving' : 'Arriving'} ${rangeLabel(range)}`]
+  const heading = when.filter(Boolean).join(', ')
 
   return (
     <ReportFrame
-      title="Which site will they attack?"
+      title="Sites"
       team={habits.name}
       map={map}
       basis={`${matchesText(matches, sample.matches)}, ${count(sample.rounds.length, 'attack round')}`}
@@ -120,7 +118,7 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
             description={`Map of ${readable(map)}. How often ${habits.name} attack each site. Use the arrow keys, plus and minus to move and zoom.`}
           />
           <TimeBar
-            title={focus ? `When they reach ${focus}` : 'When they reach a site'}
+            title={focus ? `Arrival at ${focus}` : 'Site arrival'}
             steps={STEPS}
             rounds={perStep}
             total={any.length}
@@ -134,8 +132,8 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
                 <>
                   {sign && (
                     <span>
-                      <AbilityIcon id={sign.ability} /> Where they used it
-                      {signSpots.some((s) => s.kind === 'smoke') && ' (estimated landing spot)'}
+                      <AbilityIcon id={sign.ability} /> {signName(sign)}
+                      {signSpots.some((s) => s.kind === 'smoke') && ' (estimated)'}
                     </span>
                   )}
                   <span className="key-heat">
@@ -150,10 +148,7 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
       details={
         attacked.length === 0 ? (
           <div role="status">
-            <h2>No attacks</h2>
-            <p className="muted">
-              {sample.rounds.length === 0 ? 'They have no attack rounds in these matches.' : 'They never reached a site in these matches.'}
-            </p>
+            <h2>{sample.rounds.length === 0 ? 'No attack rounds' : 'No site reached'}</h2>
           </div>
         ) : open ? (
           <OpenSite
@@ -173,9 +168,9 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
                   ← Clear
                 </button>
               )}
-              <p className="muted">{heading}</p>
+              {filtered && <p className="muted">{heading}</p>}
               <h2 className="panel-answer">{whole === 0 ? 'No attacks' : `Expect ${likeliest(sites).join(' or ')}`}</h2>
-              {whole > 0 && whole < FEW_ROUNDS && <Notice>Only {count(whole, 'round')}, so this can easily change.</Notice>}
+              {whole > 0 && whole < FEW_ROUNDS && <Notice>Only {count(whole, 'round')}</Notice>}
               {whole > 0 && (
                 <ul className="bars">
                   {sites.map(({ site, attacked, times }, i) => (
@@ -185,12 +180,12 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
                       share={attacked}
                       top={likeliest(sites).includes(site)}
                       compare={filtered ? rate(usual[i]!.attacked) : null}
-                      note={`${outOf(attacked.part, attacked.whole)} rounds${times.length ? `, ${usually(times)}` : ''}`}
+                      note={`${outOf(attacked.part, attacked.whole)} rounds${timeAfter(times)}`}
                     />
                   ))}
                 </ul>
               )}
-              {filtered && whole > 0 && <p className="muted">The white line is their usual share.</p>}
+              {filtered && whole > 0 && <LineKey>Usual share</LineKey>}
             </div>
             {odds.status === 'error' ? (
               <ErrorMessage error={odds.error} retry={odds.retry} what="site odds" />
@@ -202,9 +197,9 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
             {!filtered && (
               <div>
                 <Link className="text-button" to={`/replay${toSearch(matchChoices({ ...params, map }))}`}>
-                  Watch a real round
+                  Watch replays
                 </Link>
-                {nowhere > 0 && <p className="muted">They never reached a site in {count(nowhere, 'other round')}.</p>}
+                {nowhere > 0 && <p className="muted">No site reached in {count(nowhere, 'round')}</p>}
               </div>
             )}
           </>
@@ -218,9 +213,9 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
 function SignList({ signs, chosen, onChange }: { signs: Sign[]; chosen: Sign | null; onChange: (sign: Sign | null) => void }) {
   return (
     <div role="group" aria-labelledby="signs-title">
-      <h2 id="signs-title">What have you seen so far?</h2>
+      <h2 id="signs-title">Seen so far</h2>
       {signs.length === 0 ? (
-        <p className="muted">No ability in the first 20 seconds clearly points to a site in these matches.</p>
+        <p className="muted">No clear early sign</p>
       ) : (
         <div className="choice-list">
           <button type="button" aria-pressed={chosen === null} onClick={() => onChange(null)}>
@@ -231,7 +226,7 @@ function SignList({ signs, chosen, onChange }: { signs: Sign[]; chosen: Sign | n
               <AbilityIcon id={sign.ability} />
               <span>
                 <b>{signName(sign)}</b>
-                <small>{usually(sign.uses.map((u) => u.t)).replace(/^./, (c) => c.toUpperCase())}</small>
+                <small>{usualTime(sign.uses.map((u) => u.t))}</small>
               </span>
             </button>
           ))}
@@ -271,12 +266,12 @@ function OpenSite({ site: { site, attacked, won, rounds: here, times }, first, r
         {heading && <p className="muted">{heading}</p>}
         <h2 className="panel-answer">Attacks on {site}</h2>
         <p className="muted">{outOf(attacked.part, attacked.whole)} rounds</p>
-        {here.length > 0 && here.length < FEW_ROUNDS && <Notice>Only {count(here.length, 'round')}, so this can easily change.</Notice>}
+        {here.length > 0 && here.length < FEW_ROUNDS && <Notice>Only {count(here.length, 'round')}</Notice>}
         {here.length > 0 && (
           <dl className="facts">
-            {fact('Usually get there', times.length ? usualTime(times) : 'Unknown')}
+            {fact('Usual arrival', times.length ? usualTime(times) : 'Unknown')}
             {fact('Rounds won', outOf(won.part, won.whole))}
-            {first && fact('Showed up elsewhere first', outOf(first.part, first.whole))}
+            {first && fact('Showed another site first', outOf(first.part, first.whole))}
           </dl>
         )}
       </div>
@@ -307,16 +302,13 @@ function SwitchList({ moves: { any, pairs } }: { moves: Switches }) {
   return (
     <div>
       <h3>Switches</h3>
-      <p className="muted">
-        In {outOf(any.part, any.whole)} rounds they showed up at one site, then attacked another.
-      </p>
-      {pairs.length > 0 && <p className="muted">Below, each is out of the rounds they showed up at the first site.</p>}
+      <p className="muted">{outOf(any.part, any.whole)} rounds</p>
       {pairs.length > 0 && (
         <dl className="facts">
           {pairs.map(({ from, to, part, whole }) => (
             <div key={from + to} title={`They showed up at ${from} in ${count(whole, 'round')}`}>
               <dt>
-                {from} first, then {to}
+                Showed {from}, attacked {to}
               </dt>
               <dd>{outOf(part, whole)}</dd>
             </div>

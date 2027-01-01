@@ -57,21 +57,21 @@ export function SpotTip({ groups, touch, facts }: { groups: Group[]; touch: bool
   if (groups.length > 1) {
     return (
       <>
-        <h3>{groups.length} spots close together</h3>
+        <h3>{groups.length} spots</h3>
         {groups.slice(0, LISTED).map((g, i) => (
           <UseRow key={i} uses={g.uses} group={g} facts={facts} />
         ))}
-        <p className="muted">{click} to zoom in and see each one.</p>
+        <p className="muted">{click} to zoom in</p>
       </>
     )
   }
   const found = byWhat(first.uses)
   const more = found.length - LISTED
   const hint = {
-    circle: more > 0 ? `${more} more, ${click.toLowerCase()} to see all.` : null,
-    area: `All close together. ${click} to see the exact spots.`,
-    smoke: `About the same place each time. ${click} to zoom in.`,
-    spot: first.rounds > 2 ? `Same spot each time. ${click} to zoom in.` : `${click} to see ${first.uses.length === 1 ? 'this use' : 'these uses'}.`,
+    circle: more > 0 ? `${more} more` : null,
+    area: `${click} for exact spots`,
+    smoke: `${click} to zoom in`,
+    spot: `${click} to zoom in`,
   }[first.kind]
   return (
     <>
@@ -184,7 +184,6 @@ export function ByScore({ used, rounds, scores }: { used: Set<string>; rounds: R
 export function OpenSpot({ group, facts, onClose }: { group: Group; facts: SpotFacts; onClose: () => void }) {
   const { rounds, text } = facts.outOf(group)
   const found = byWhat(group.uses)
-  const isWeapon = !group.uses[0]!.ability
   return (
     <>
       <div>
@@ -211,8 +210,7 @@ export function OpenSpot({ group, facts, onClose }: { group: Group; facts: SpotF
           </details>
         ))}
       </div>
-      {found.length > 1 && <p className="muted">Open one to see every {isWeapon ? 'round' : 'use'}.</p>}
-      {group.kind === 'spot' && hasDirection(group.uses[0]!.ability) && !group.facing && <p className="muted">Which way they faced wasn't recorded.</p>}
+      {group.kind === 'spot' && hasDirection(group.uses[0]!.ability) && !group.facing && <p className="muted">Facing not recorded</p>}
     </>
   )
 }

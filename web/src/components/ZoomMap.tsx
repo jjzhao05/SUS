@@ -444,7 +444,7 @@ export function MapStage({
       </div>
       <label className="map-tool map-names check">
         <input type="checkbox" checked={names} onChange={(e) => onNames(e.target.checked)} />
-        Show location names
+        Location names
       </label>
       {tip}
     </div>

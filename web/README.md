@@ -14,15 +14,15 @@ What each view answers:
 | --- | --- |
 | Where do they put their traps before the round? | Habits, Traps, Setup |
 | When do they use it, and at what score? | Habits, click a spot |
-| Where does their Operator hold, and when? | Habits, Operator, More details, "When they're there" |
+| Where does their Operator hold, and when? | Habits, Operator, More details, "Time at each spot" |
 | Does the Operator move between players? | Habits, Operator, More details, "Operator by match" |
 | Is this normal, or just them? | "Other teams" next to every top spot |
 | Does their Operator play forward? | Habits, Operator, Defense, More details, "Plays forward" |
-| Do these habits last? | Game plan, "Did it hold in their last match?" |
+| Do these habits last? | Game plan, "Last match check" |
 | Which rounds is this based on? | Habits, More details, "Rounds" |
 | Where are they weakest? | Game plan |
 | Which site will they attack? | Sites |
-| What gives it away early? | Sites, "What have you seen so far?" |
+| What gives it away early? | Sites, "Seen so far" |
 | Do they show up at one site and attack another? | Sites, "Switches" |
 | Can we trust the model? | Replay |
 | Why are the odds like this? | Replay, the reasons beside the map |

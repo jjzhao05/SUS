@@ -58,10 +58,10 @@ export function TimeBar({ title, steps, rounds, total, spot, compare = false, ti
     <section className="time-bar" aria-label="Time in the round">
       <div className="time-head">
         <h2>{title}</h2>
-        <span className="muted">{time ? `${rangeLabel(time)}, ${chosen} of ${count(total, 'round')}` : 'Drag to pick a time'}</span>
+        <span className="muted">{time ? `${rangeLabel(time)}, ${chosen} of ${count(total, 'round')}` : 'Drag to filter'}</span>
         {time && (
           <button type="button" className="text-button" onClick={() => onTime(null)}>
-            Show all times
+            All times
           </button>
         )}
         <div className="map-key muted">{legend}</div>

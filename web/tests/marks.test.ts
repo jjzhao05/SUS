@@ -7,7 +7,6 @@ import { createProjection } from '../src/lib/coords.ts'
 import { facingLines, operatorHeatMarks, operatorHits, operatorRoundMarks, operatorRounds } from '../src/lib/marks.ts'
 import { describeSpot, siteLetters, PLAYER_SPOT, topSpots } from '../src/lib/spots.ts'
 import { percent } from '../src/lib/stats.ts'
-import { takeaway } from '../src/lib/summary.ts'
 import { hold, round, use } from './fixtures.ts'
 
 const r1 = round('1', 'beta', 1, 'attack')
@@ -121,23 +120,5 @@ describe('heatmap', () => {
     expect(heatColor(1, ramp)).toEqual([200, 200, 200, 0.95])
     const steps = [0.1, 0.3, 0.6, 0.9].map((share) => heatColor(share, ramp)[0])
     expect(steps).toEqual([...steps].sort((a, b) => a - b))
-  })
-})
-
-describe('takeaway', () => {
-  const spot = (count: number, label: string) => ({ xy: [0, 0] as XY, radius: 1, count, label })
-  const base = { favorite: "one's favorite spot to use Paranoia", side: 'on attack', unit: 'uses' }
-  it('names a favorite, a tie, or the busiest spot', () => {
-    expect(takeaway({ ...base, spots: [spot(5, 'A Long'), spot(2, 'B Back')], total: 10 })).toBe(
-      "On attack, one's favorite spot to use Paranoia is A Long: 5 of 10 uses (50%).",
-    )
-    expect(takeaway({ ...base, spots: [spot(3, 'A Long'), spot(3, 'B Back')], total: 10 })).toBe(
-      'On attack, their top spots are tied: A Long and B Back, each with 3 of 10 uses (30%).',
-    )
-    const low = [spot(12, 'A Long'), spot(11, 'B Back')]
-    expect(takeaway({ ...base, spots: low, total: 100 })).toBe(
-      'On attack, their busiest spot is A Long: 12 of 100 uses (12%).',
-    )
-    expect(takeaway({ ...base, spots: [], total: 0 })).toBeNull()
   })
 })

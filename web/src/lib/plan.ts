@@ -73,8 +73,8 @@ function weaponTip(entries: OperatorEntry[], map: string): Suggestion[] {
   const marks = there.map(({ xy, round }): Mark => ({ xy, unit: round }))
   return [
     {
-      text: `Watch for the Operator at ${describeSpot(spot.xy, map)}`,
-      evidence: `There in ${share(spot.count, total)} with the Operator.`,
+      text: `Operator at ${describeSpot(spot.xy, map)}`,
+      evidence: `${share(spot.count, total)} with the Operator`,
       at: realPlace(spot.xy, marks),
       when: fromArrival(there),
       marks,
@@ -100,8 +100,8 @@ function topUse(uses: AbilityUse[], rounds: Round[], kind: Kind, map: string) {
 function signTip({ ability, near, site, seen, usual, uses }: Sign): Suggestion {
   const marks = uses.map((u, i): Mark => ({ xy: placeOf(u), unit: String(i) }))
   return {
-    text: `${readable(ability)} near ${near} early? Send help to ${site}`,
-    evidence: `They then attacked ${site} in ${share(seen.part, seen.whole)}. Usually it's ${percent(usual.part, usual.whole)}.`,
+    text: `${readable(ability)} near ${near}: rotate to ${site}`,
+    evidence: `Attacked ${site} in ${share(seen.part, seen.whole)}, usually ${percent(usual.part, usual.whole)}`,
     at: realPlace(topSpots(marks, PLAYER_SPOT, 1)[0]?.xy ?? marks[0]!.xy, marks),
     when: middleHalf(uses.map((u) => u.t)),
     marks,
@@ -146,8 +146,8 @@ export function sidePlan({ habits, rounds, map, info, league = null, arrived }: 
   const compared = ({ site, rest }: NonNullable<ReturnType<typeof standout>>) => {
     const others = league?.sites(side, site.site).won
     return (
-      `They won ${share(site.won.part, site.won.whole)} there and ${percent(rest.part, rest.whole)} elsewhere.` +
-      (others && others.whole >= LEAGUE_ROUNDS ? ` Other teams win ${percent(others.part, others.whole)} there.` : '')
+      `Won ${share(site.won.part, site.won.whole)}, ${percent(rest.part, rest.whole)} elsewhere` +
+      (others && others.whole >= LEAGUE_ROUNDS ? `, other teams ${percent(others.part, others.whole)}` : '')
     )
   }
 
@@ -160,7 +160,7 @@ export function sidePlan({ habits, rounds, map, info, league = null, arrived }: 
     if (first && first.attacked.part >= PLAN_ROUNDS && rate(first.attacked) >= 1 / names.length + PLAN_GAP) {
       suggestions.push({
         text: `Be ready on ${first.site}`,
-        evidence: `They attacked it in ${share(first.attacked.part, first.attacked.whole)}.`,
+        evidence: `Attacked in ${share(first.attacked.part, first.attacked.whole)}`,
         at: first.site,
         ...reached(first.site),
       })
@@ -173,18 +173,18 @@ export function sidePlan({ habits, rounds, map, info, league = null, arrived }: 
     if (weak) suggestions.push({ text: `Attack ${weak.site.site}`, evidence: compared(weak), at: weak.site.site })
     const traps = topUse(uses, mine, 'traps', map)
     if (traps) {
-      suggestions.push({ text: `Clear traps near ${traps.place}`, evidence: `Placed from there in ${traps.numbers} with traps, mostly ${traps.mostly}.`, ...traps.tip })
+      suggestions.push({ text: `Clear traps near ${traps.place}`, evidence: `${traps.numbers} with traps, mostly ${traps.mostly}`, ...traps.tip })
     }
     const recon = topUse(uses, mine, 'recon', map)
     if (recon) {
-      suggestions.push({ text: `Watch for recon from ${recon.place}`, evidence: `From there in ${recon.numbers} with recon, mostly ${recon.mostly}.`, ...recon.tip })
+      suggestions.push({ text: `Recon from ${recon.place}`, evidence: `${recon.numbers} with recon, mostly ${recon.mostly}`, ...recon.tip })
     }
   }
   suggestions.push(...weaponTip(inRounds(habits.operators, mine), map))
   for (const c of counters(mine, { rounds: PLAN_ROUNDS, certainty: PLAN_CERTAINTY }, 2)) {
     suggestions.push({
-      text: `Try ${readable(c.ability)} against them`,
-      evidence: `Used against them in ${outOf(c.lost.part, c.lost.whole)} losses (${percent(c.lost.part, c.lost.whole)}) and ${outOf(c.won.part, c.won.whole)} wins (${percent(c.won.part, c.won.whole)}).`,
+      text: `Use ${readable(c.ability)}`,
+      evidence: `Faced it in ${outOf(c.lost.part, c.lost.whole)} losses (${percent(c.lost.part, c.lost.whole)}), ${outOf(c.won.part, c.won.whole)} wins (${percent(c.won.part, c.won.whole)})`,
     })
   }
   return { side, rounds: mine, sites, suggestions, unusual: league ? unusual(uses, mine, map, side, league) : [] }
