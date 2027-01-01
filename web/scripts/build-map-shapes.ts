@@ -1,107 +1,61 @@
 /**
- * Builds data/export/map-shapes.json: the walls and plant zones of each map, traced from where players
- * walked and planted in every match. No game artwork is used.
- * The output comes from licensed match data. It stays in data/, which git ignores.
+ * Builds data/export/map-shapes.json: the walls, boxes and plant zones of each map, traced from the game's own minimaps.
+ * The minimaps belong to Riot Games. They and the output stay in data/, which git ignores.
  */
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { MapShapesFile, XY } from '../src/data/types.ts'
-import { createGrid, type Grid } from '../src/lib/outline.ts'
-import { traceMap, type Recorded } from '../src/lib/traceMap.ts'
-import { readNpz } from './npz.ts'
+import { traceMap } from '../src/lib/traceMap.ts'
+import { readPng } from './png.ts'
 
-/** Size of one grid square, in game units. */
-const CELL = 25
-/** Squares per side. Maps lie within 25,000 units of the origin. */
-const SIZE = 2000
-/** Moves longer than this between two records are a teleport or a gap. */
-const LONGEST_MOVE = 600
-/** Below this many records on a map, walls can't be told from places nobody happened to go. */
-const SPARSE_VISITS = 50_000
+/** The VALORANT wiki keeps every version of each minimap. */
+const WIKI = 'https://static.wikia.nocookie.net/valorant/images/'
 
-const input = new URL('../../data/processed/', import.meta.url)
+/**
+ * Riot changes maps now and then. These are the versions that the recorded positions of the players fit best, so check
+ * them again when newer matches come in. Abyss, Corrode and Pearl have a newer version that most matches weren't played on.
+ * The numbers turn game positions into places on the minimap. They come from valorant-api.com/v1/maps.
+ */
+const MAPS: Record<string, { image: string; scale: number; right: number; down: number }> = {
+  abyss: { image: '5/5f/Abyss_minimap.png/revision/20251014172731', scale: 0.000081, right: 0.5, down: 0.5 },
+  ascent: { image: '0/04/Ascent_minimap.png/revision/latest?cb=20250318173950', scale: 0.000070, right: 0.813895, down: 0.573242 },
+  bind: { image: 'e/e6/Bind_minimap.png/revision/latest?cb=20260203205623', scale: 0.000059, right: 0.576941, down: 0.967566 },
+  breeze: { image: '7/78/Breeze_minimap.png/revision/latest?cb=20260106180018', scale: 0.000070, right: 0.465123, down: 0.833078 },
+  corrode: { image: '4/46/Corrode_minimap.png/revision/latest?cb=20250624201827', scale: 0.000070, right: 0.526158, down: 0.5 },
+  fracture: { image: '1/18/Fracture_minimap.png/revision/latest?cb=20250430170805', scale: 0.000078, right: 0.556952, down: 1.155886 },
+  haven: { image: '2/25/Haven_minimap.png/revision/latest?cb=20250402173211', scale: 0.000075, right: 1.09345, down: 0.642728 },
+  icebox: { image: 'c/cf/Icebox_minimap.png/revision/latest?cb=20250415175128', scale: 0.000072, right: 0.460214, down: 0.304687 },
+  lotus: { image: 'b/be/Lotus_minimap.png/revision/latest?cb=20260317170753', scale: 0.000072, right: 0.454789, down: 0.917752 },
+  pearl: { image: '6/63/Pearl_minimap.png/revision/20251014172756', scale: 0.000078, right: 0.480469, down: 0.916016 },
+  split: { image: 'f/ff/Split_minimap.png/revision/latest?cb=20250402173223', scale: 0.000078, right: 0.842188, down: 0.697578 },
+  summit: { image: 'c/cd/Summit_minimap.png/revision/latest?cb=20260811011424', scale: 0.000075, right: 0.047401, down: 0.978891 },
+  sunset: { image: '7/7b/Sunset_minimap.png/revision/latest?cb=20250415175133', scale: 0.000078, right: 0.5, down: 0.515625 },
+}
+
+const images = new URL('../../data/minimaps/', import.meta.url)
 const output = new URL('../../data/export/map-shapes.json', import.meta.url)
 
-const files = (await readdir(input).catch(() => [])).filter((name) => name.endsWith('.npz'))
-if (files.length === 0) {
-  console.error('No files in data/processed. Create them first; see web/README.md.')
-  process.exit(1)
+/** Downloads a minimap once and keeps it. */
+async function minimap(map: string, image: string): Promise<Buffer> {
+  const file = new URL(`${map}.png`, images)
+  const saved = await readFile(file).catch(() => null)
+  if (saved) return saved
+  const response = await fetch(`${WIKI}${image}${image.includes('?') ? '&' : '?'}format=original`)
+  if (!response.ok) throw new Error(`The minimap of ${map} answered with status ${response.status}.`)
+  const picture = Buffer.from(await response.arrayBuffer())
+  await writeFile(file, picture)
+  return picture
 }
 
-const maps = new Map<string, Recorded>()
-const cell = (v: number) => Math.floor(v / CELL) + SIZE / 2
-function add(grid: Grid, x: number, y: number) {
-  const [ix, iy] = [cell(x), cell(y)]
-  if (ix >= 0 && iy >= 0 && ix < SIZE && iy < SIZE) grid.data[ix * SIZE + iy]!++
-}
-
-const NAMES = ['map', 'start', 'n_steps', 'plant_xy', 'step_xy', 'step_health']
-for (const name of files) {
-  const z = readNpz(await readFile(new URL(name, input)), NAMES)
-  const [start, steps, plant, xy, health] = NAMES.slice(1).map((n) => z[n]!.data as ArrayLike<number>) as [
-    ArrayLike<number>, ArrayLike<number>, ArrayLike<number>, ArrayLike<number>, ArrayLike<number>,
-  ]
-  const players = z.step_xy!.shape[1]!
-  ;(z.map!.data as string[]).forEach((map, r) => {
-    const recorded = maps.get(map) ?? { visits: createGrid(SIZE, SIZE), paths: createGrid(SIZE, SIZE), plants: createGrid(SIZE, SIZE) }
-    maps.set(map, recorded)
-    if (!Number.isNaN(plant[r * 2]!)) add(recorded.plants, plant[r * 2]!, plant[r * 2 + 1]!)
-    for (let s = start[r]!; s < start[r]! + steps[r]!; s++) {
-      for (let p = s * players; p < (s + 1) * players; p++) {
-        if (!(health[p]! > 0)) continue
-        const [x, y] = [xy[p * 2]!, xy[p * 2 + 1]!]
-        const before = p - players
-        if (s === start[r]! || !(health[before]! > 0)) {
-          add(recorded.visits, x, y)
-          continue
-        }
-        const [ax, ay] = [xy[before * 2]!, xy[before * 2 + 1]!]
-        const move = Math.hypot(x - ax, y - ay)
-        // Records without movement only repeat the last position.
-        if (!(move > 0)) continue
-        add(recorded.visits, x, y)
-        if (move >= LONGEST_MOVE) continue
-        const parts = Math.ceil(move / CELL)
-        for (let i = 0; i <= parts; i++) add(recorded.paths, ax + ((x - ax) * i) / parts, ay + ((y - ay) * i) / parts)
-      }
-    }
-  })
-}
-
-/** Space around the map, so shapes at the edge can still grow. */
-const MARGIN = 20
-/** Cuts all layers to the part of the grid that has records. */
-function crop(recorded: Recorded): { cut: Recorded; x0: number; y0: number } {
-  let [x0, x1, y0, y1] = [SIZE, 0, SIZE, 0]
-  recorded.visits.data.forEach((n, i) => {
-    if (!n) return
-    const [x, y] = [Math.floor(i / SIZE), i % SIZE]
-    ;[x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)]
-  })
-  ;[x0, y0] = [Math.max(0, x0 - MARGIN), Math.max(0, y0 - MARGIN)]
-  ;[x1, y1] = [Math.min(SIZE, x1 + MARGIN), Math.min(SIZE, y1 + MARGIN)]
-  const cut = (from: Grid) => {
-    const to = createGrid(x1 - x0, y1 - y0)
-    for (let x = x0; x < x1; x++) to.data.set(from.data.subarray(x * SIZE + y0, x * SIZE + y1), (x - x0) * to.ny)
-    return to
-  }
-  return { cut: { visits: cut(recorded.visits), paths: cut(recorded.paths), plants: cut(recorded.plants) }, x0, y0 }
-}
-
+await mkdir(images, { recursive: true })
 const result: MapShapesFile = { version: 3, maps: {} }
-for (const [map, recorded] of [...maps].sort(([a], [b]) => a.localeCompare(b))) {
-  const { cut, x0, y0 } = crop(recorded)
-  const total = cut.visits.data.reduce((sum, n) => sum + n, 0)
-  const sparse = total < SPARSE_VISITS
-  const { walls, boxes, plants } = traceMap(cut, sparse)
+for (const [map, { image, scale, right, down }] of Object.entries(MAPS)) {
+  const picture = readPng(await minimap(map, image))
+  const { walls, boxes, plants } = traceMap(picture)
+  // Right on the minimap is game y, and down is less of game x.
   const toGame = (rings: XY[][]) =>
-    rings.map((ring) =>
-      ring.map(([x, y]): XY => [Math.round((x + x0 - SIZE / 2) * CELL), Math.round((y + y0 - SIZE / 2) * CELL)]),
-    )
-  result.maps[map] = { walls: toGame(walls), boxes: toGame(boxes), plants: toGame(plants), sparse }
-  console.log(
-    `${map}: ${total} records, ${walls.length} outlines, ${boxes.length} boxes, ${plants.length} plant zones` +
-      (sparse ? ' - little data, shape is incomplete' : ''),
-  )
+    rings.map((ring) => ring.map(([x, y]): XY => [Math.round((down - y / picture.height) / scale), Math.round((x / picture.width - right) / scale)]))
+  result.maps[map] = { walls: toGame(walls), boxes: toGame(boxes), plants: toGame(plants) }
+  console.log(`${map}: ${walls.length} outlines, ${boxes.length} boxes and ledges, ${plants.length} plant zone outlines`)
 }
 await writeFile(output, JSON.stringify(result))
-console.log(`Read ${files.length} matches, wrote data/export/map-shapes.json`)
+console.log('Wrote data/export/map-shapes.json')

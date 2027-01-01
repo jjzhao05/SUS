@@ -6,7 +6,7 @@ import { ReplayDetails } from '../components/ReplayDetails.tsx'
 import { ReplayMap, SceneKey } from '../components/ReplayMap.tsx'
 import { ReplayStrip } from '../components/ReplayStrip.tsx'
 import { ReportFrame, ReportPage, type ReportData } from '../components/Report.tsx'
-import { ErrorMessage, Loading, Notice } from '../components/ui.tsx'
+import { ErrorMessage, Loading, Message } from '../components/ui.tsx'
 import { SMOKES, SPEEDS } from '../config.ts'
 import { loadHabits, loadReplay, loadReplayList } from '../data/source.ts'
 import type { Replay, ReplayList } from '../data/types.ts'
@@ -24,24 +24,36 @@ export function ReplayPage() {
 }
 
 const VIEWS: { value: ReplayView; label: string }[] = [
-  { value: 'everyone', label: 'Everyone' },
-  { value: 'defenders', label: 'What defenders knew' },
+  { value: 'defenders', label: 'Defender view' },
+  { value: 'everyone', label: 'Full view' },
 ]
 const TITLE = 'Watch a real round'
 
 function Rounds(data: ReportData) {
-  const { habits, map, maps } = data
+  const { habits, map, maps, params } = data
+  const [, setSearch] = useSearchParams()
   const list = useResource('rounds', loadReplayList)
   const rounds = useMemo(
     () => (list.status === 'ready' ? (list.data[habits.team] ?? []).filter((r) => maps[r.map]) : []),
     [list, habits, maps],
   )
-  if (list.status === 'ready' && rounds.length > 0) return <Watch {...data} rounds={rounds} />
+  const chosen = rounds.find((r) => r.round === params.round) ?? rounds.find((r) => r.map === map)
+  const choose = (r: ReplayList[string][number]) => setSearch(toSearch({ ...params, map: r.map, round: r.round }), { preventScrollReset: true })
+  if (chosen) return <Watch {...data} rounds={rounds} chosen={chosen} onChoose={choose} />
+  if (rounds.length > 0) {
+    return (
+      <ReportFrame
+        title={TITLE}
+        basis="No replays on this map"
+        filters={<RoundPicker habits={habits} rounds={rounds} map={map} chosen={null} onChange={choose} />}
+        middle={<Message title={`No replays on ${readable(map)}`} role="status">Pick a round from another map in the list.</Message>}
+        details={<Model habits={habits} map={map} matches={params.matches} />}
+      />
+    )
+  }
   return (
     <ReportFrame
       title={TITLE}
-      team={habits.name}
-      map={map}
       basis={list.status === 'ready' ? 'No replays' : ''}
       filters={null}
       middle={
@@ -61,13 +73,16 @@ function Rounds(data: ReportData) {
 
 const Model = memo(ModelCheck)
 
-function Watch({ habits, maps, shapes, params, rounds }: ReportData & { rounds: ReplayList[string] }) {
+interface WatchProps extends ReportData {
+  rounds: ReplayList[string]
+  chosen: ReplayList[string][number]
+  onChoose: (round: ReplayList[string][number]) => void
+}
+
+function Watch({ habits, maps, shapes, params, rounds, chosen, onChoose }: WatchProps) {
   const [search, setSearch] = useSearchParams()
-  const chosen = rounds.find((r) => r.round === params.round) ?? rounds.find((r) => r.map === params.map) ?? rounds[0]!
   const { map, round } = chosen
   const info = maps[map]!
-  const [wanted] = useState(params.map)
-  const missing = wanted !== null && !rounds.some((r) => r.map === wanted)
 
   // The link always says which round this is.
   const link = toSearch({ ...params, map, round })
@@ -97,7 +112,7 @@ function Watch({ habits, maps, shapes, params, rounds }: ReportData & { rounds: 
   const [pauses, setPauses] = useState(false)
   const { t, playing, toggle, seek } = usePlayback(film, speed, pauses)
 
-  const [view, setView] = useState<ReplayView>('everyone')
+  const [view, setView] = useState<ReplayView>('defenders')
   const [names, setNames] = useState(false)
   const frame = film && frameAt(film.replay, film.paths, t)
   const scene = film && frame && sceneAt({ replay: film.replay, frame, kills: film.kills, casts, t, view })
@@ -105,14 +120,11 @@ function Watch({ habits, maps, shapes, params, rounds }: ReportData & { rounds: 
   return (
     <ReportFrame
       title={TITLE}
-      team={habits.name}
-      map={map}
       basis={`${count(rounds.length, 'attack round')} to pick from`}
       filters={
         <>
           <Segments label="Show" value={view} choices={VIEWS} onChange={setView} />
-          {missing && <Notice>No replays on {readable(wanted)}</Notice>}
-          <RoundPicker habits={habits} rounds={rounds} chosen={chosen} onChange={(r) => setSearch(toSearch({ ...params, map: r.map, round: r.round }), { preventScrollReset: true })} />
+          <RoundPicker habits={habits} rounds={rounds} map={map} chosen={chosen} onChange={onChoose} />
         </>
       }
       middle={
@@ -187,12 +199,14 @@ function usePlayback(film: Film | null, speed: number, pauses: boolean) {
 interface RoundPickerProps {
   habits: ReportData['habits']
   rounds: ReplayList[string]
-  chosen: ReplayList[string][number]
+  map: string
+  /** Null when this map has no replays. */
+  chosen: ReplayList[string][number] | null
   onChange: (round: ReplayList[string][number]) => void
 }
 
 /** Every round with a replay, this map's first and the newest on top. */
-const RoundPicker = memo(function RoundPicker({ habits, rounds, chosen, onChange }: RoundPickerProps) {
+const RoundPicker = memo(function RoundPicker({ habits, rounds, map, chosen, onChange }: RoundPickerProps) {
   const { here, elsewhere } = useMemo(() => {
     const order = new Map(habits.rounds.map((r, i) => [r.round, { ...r, order: i }]))
     const match = new Map(habits.series.map((s) => [s.id, s]))
@@ -203,26 +217,26 @@ const RoundPicker = memo(function RoundPicker({ habits, rounds, chosen, onChange
         return { item, played, opponent: played && match.get(played.series)?.opponent_name, score: score.get(item.round) }
       })
       .sort((a, b) => (b.played?.order ?? -1) - (a.played?.order ?? -1))
-    return { here: rows.filter((r) => r.item.map === chosen.map), elsewhere: rows.filter((r) => r.item.map !== chosen.map) }
-  }, [habits, rounds, chosen.map])
+    return { here: rows.filter((r) => r.item.map === map), elsewhere: rows.filter((r) => r.item.map !== map) }
+  }, [habits, rounds, map])
   // A round from another map moves to the top of the list, and the focus goes with it.
   const list = useRef<HTMLDivElement>(null)
   const picked = useRef(false)
   useEffect(() => {
     if (picked.current) list.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus()
     picked.current = false
-  }, [chosen.round])
+  }, [chosen?.round])
   const row = ({ item, played, opponent, score }: (typeof here)[number]) => (
-    <button key={item.round} type="button" aria-pressed={item.round === chosen.round} onClick={() => {
-      picked.current = item.round !== chosen.round
+    <button key={item.round} type="button" aria-pressed={item.round === chosen?.round} onClick={() => {
+      picked.current = item.round !== chosen?.round
       onChange(item)
     }}>
       <b className="round-site">{played?.attack_site ?? '–'}</b>
       <span>
         <b>{opponent ? `vs ${opponent}` : readable(item.map)}</b>
         <small>
-          {item.map !== chosen.map && `${readable(item.map)}, `}
-          {item.map === chosen.map ? 'Round' : 'round'} {played?.number ?? item.round.split('_').at(-1)}
+          {item.map !== map && `${readable(item.map)}, `}
+          {item.map === map ? 'Round' : 'round'} {played?.number ?? item.round.split('_').at(-1)}
           {score && `, ${scoreText(score).toLowerCase()}`}
         </small>
       </span>
@@ -231,17 +245,19 @@ const RoundPicker = memo(function RoundPicker({ habits, rounds, chosen, onChange
   )
   return (
     <>
-      <div role="group" aria-labelledby="rounds-title">
-        <h2 id="rounds-title">Round</h2>
-        <div className="choice-list" ref={list}>{here.map(row)}</div>
-      </div>
+      {here.length > 0 && (
+        <div role="group" aria-labelledby="rounds-title">
+          <h2 id="rounds-title">Round</h2>
+          <div className="choice-list" ref={list}>{here.map(row)}</div>
+        </div>
+      )}
       {elsewhere.length > 0 && (
         <div role="group" aria-labelledby="others-title">
           <h2 id="others-title">Other maps</h2>
           <div className="choice-list">{elsewhere.map(row)}</div>
         </div>
       )}
-      <p className="muted small-note">The letter is the site they attacked.</p>
+      <p className="muted small-note">The letter is the last site they reached, even if they didn't plant.</p>
     </>
   )
-}, (a, b) => a.habits === b.habits && a.rounds === b.rounds && a.chosen === b.chosen)
+}, (a, b) => a.habits === b.habits && a.rounds === b.rounds && a.map === b.map && a.chosen === b.chosen)

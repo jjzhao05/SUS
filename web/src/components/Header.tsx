@@ -1,16 +1,36 @@
-import { Link, useLocation } from 'react-router'
-import { APP_NAME } from '../config.ts'
+import { useMemo } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
+import { loadHabits } from '../data/source.ts'
+import { useResource } from '../data/useResource.ts'
+import { mapShown, mapsPlayed, toMap } from '../lib/filters.ts'
 import { matchChoices, parseParams, toSearch } from '../lib/params.ts'
 import { STEPS } from '../steps.ts'
+import { Logo } from './Logo.tsx'
+import { MapMenu } from './MapMenu.tsx'
 
-/** Goes to the form on the home page and opens its list of opponents. */
+/** Goes to the top of the home page, with the cursor in the team field. The list stays closed, as it would cover the title. */
 export function chooseOpponent() {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  document.querySelector<HTMLInputElement>('.dock input')?.focus({ preventScroll: true })
   window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' })
-  const field = document.querySelector<HTMLInputElement>('.dock input')
-  field?.focus({ preventScroll: true })
-  // The list opens on a click, not on focus, so that the Tab key can pass it.
-  field?.click()
+}
+
+/** "Cloud9 on Haven". Empty until the team is loaded. */
+function Viewing() {
+  const [search, setSearch] = useSearchParams()
+  const params = parseParams(search)
+  const team = useResource(params.team, loadHabits)
+  const habits = team.status === 'ready' ? team.data : null
+  const maps = useMemo(() => (habits ? mapsPlayed(habits) : []), [habits])
+  const map = mapShown(maps, params.map)
+  if (!habits || !map) return null
+  return (
+    <div className="viewing">
+      <b title={habits.name}>{habits.name}</b>
+      <span className="muted">on</span>
+      <MapMenu maps={maps} value={map} onChange={(m) => setSearch(toSearch(toMap(habits, params, m)), { preventScrollReset: true })} />
+    </div>
+  )
 }
 
 export function Header() {
@@ -21,7 +41,7 @@ export function Header() {
     return (
       <header className="header header-home">
         <Link className="brand" to="/" onClick={() => window.scrollTo(0, 0)}>
-          {APP_NAME}
+          <Logo />
         </Link>
         <button type="button" className="text-button" onClick={chooseOpponent}>
           Choose an opponent
@@ -32,7 +52,7 @@ export function Header() {
   return (
     <header className="header">
       <Link className="brand" to="/">
-        {APP_NAME}
+        <Logo />
       </Link>
       <nav aria-label="Report steps">
         <ol className="steps">
@@ -50,6 +70,7 @@ export function Header() {
           ))}
         </ol>
       </nav>
+      {STEPS.some(({ path }) => path === pathname) && <Viewing />}
       <Link className="text-button change-opponent" to={{ pathname: '/', search: keep }} state={{ choose: true }}>
         Change opponent
       </Link>

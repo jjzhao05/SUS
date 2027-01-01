@@ -140,12 +140,10 @@ export interface Habits {
 /** Written by scripts/build-map-shapes.ts. Closed lines in game positions; a line inside another is a hole. */
 export interface MapShape {
   walls: XY[][]
-  /** Boxes and other things standing on the floor. */
+  /** Boxes, ledges and other things on the floor. */
   boxes: XY[][]
-  /** Where the spike has been planted. */
+  /** Where the spike can be planted. Holes in a zone have their own line. */
   plants: XY[][]
-  /** True when too few positions were recorded to show the whole map. */
-  sparse: boolean
 }
 export interface MapShapesFile {
   version: 3

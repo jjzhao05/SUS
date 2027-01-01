@@ -178,20 +178,25 @@ export function findJumps(snapshots: Snapshot[]): Jump[] {
   return kept.sort((a, b) => a.to - b.to)
 }
 
-export interface Verdict {
-  right: number
-  total: number
+export interface Ending {
+  /** The last site they reached. */
+  site: Outcome
+  /** The last moment they were there. After it, the odds are about where they'd go next. */
+  last: Snapshot
+  /** What the model expected at that moment. */
+  pick: Outcome
+  /** When the model picked that site for good, or null if it was wrong. */
   since: number | null
 }
 
-export function verdict(snapshots: Snapshot[]): Verdict {
-  const hits = snapshots.map((s) => favorite(s) === s.next_site)
-  const lastMiss = hits.lastIndexOf(false)
-  return {
-    right: hits.filter(Boolean).length,
-    total: hits.length,
-    since: lastMiss === hits.length - 1 ? null : snapshots[lastMiss + 1]!.t,
-  }
+/** Where they ended up, and whether the model saw it coming. */
+export function endingOf({ attack_site, snapshots }: Pick<Replay, 'attack_site' | 'snapshots'>): Ending {
+  const site = attack_site ?? 'nowhere'
+  const there = snapshots.findLastIndex((s) => s.next_site === site)
+  const until = there < 0 ? snapshots : snapshots.slice(0, there + 1)
+  const last = until.at(-1)!
+  const miss = until.findLastIndex((s) => favorite(s) !== site)
+  return { site, last, pick: favorite(last), since: until[miss + 1]?.t ?? null }
 }
 
 export interface Known {

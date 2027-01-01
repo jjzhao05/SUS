@@ -5,7 +5,7 @@ import { CALLOUTS } from '../src/lib/callouts.ts'
 import { countNear, heatColor, heatField, type Color } from '../src/lib/heat.ts'
 import { createProjection } from '../src/lib/coords.ts'
 import { facingLines, operatorHeatMarks, operatorHits, operatorRoundMarks, operatorRounds } from '../src/lib/marks.ts'
-import { describeSpot, siteLetters, PLAYER_SPOT, topSpots } from '../src/lib/spots.ts'
+import { describeSpot, onFloor, siteLetters, PLAYER_SPOT, topSpots } from '../src/lib/spots.ts'
 import { percent } from '../src/lib/stats.ts'
 import { takeaway } from '../src/lib/summary.ts'
 import { hold, round, use } from './fixtures.ts'
@@ -82,6 +82,13 @@ describe('top spots', () => {
     const info = { sites: { A: [0, 0] as XY, B: [9000, 0] as XY }, bounds: { min: { x: 0, y: 0 }, max: { x: 1, y: 1 } } }
     const zone: XY[] = [[100, 100], [500, 100], [500, 300], [100, 300]]
     expect(siteLetters(info, [zone], 'testmap')).toEqual([{ name: 'A', xy: [300, 200], zone }, { name: 'B', xy: [9000, 0], zone: null }])
+  })
+
+  it('keeps a site letter off the wall that a bent zone goes around', () => {
+    const info = { sites: { A: [1500, 1500] as XY }, bounds: { min: { x: 0, y: 0 }, max: { x: 1, y: 1 } } }
+    const bent: XY[] = [[0, 0], [3000, 0], [3000, 1000], [1000, 1000], [1000, 3000], [0, 3000]]
+    const { xy } = siteLetters(info, [bent], 'testmap')[0]!
+    for (const [x, y] of [[-400, 0], [400, 0], [0, -400], [0, 400]] as XY[]) expect(onFloor([bent], [xy[0] + x, xy[1] + y])).toBe(true)
   })
 
   it('names a spot after the closest location', () => {

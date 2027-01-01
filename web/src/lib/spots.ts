@@ -77,15 +77,54 @@ export function describeSpot(xy: XY, map: string): string {
 /** Further from a plant zone than this, a site letter stays where the site is listed. */
 const ZONE_REACH = 2000
 
-/** Where each site letter goes: the middle of its plant zone when we have one. */
+/** Whether a place is on the floor: inside an odd number of wall lines. */
+export function onFloor(walls: XY[][], [x, y]: XY): boolean {
+  let inside = false
+  for (const ring of walls) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [[x1, y1], [x2, y2]] = [ring[i]!, ring[j]!]
+      if (y1 > y !== y2 > y && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) inside = !inside
+    }
+  }
+  return inside
+}
+
+/** Half the size of a site letter on the smallest map, in game units. */
+const LETTER_ROOM = 420
+
+/** The closest place to the middle of a plant zone where a letter fits. Zones can bend around a wall, with the middle inside it. */
+function letterPlace(zone: XY[], zones: XY[][]): XY {
+  const [xs, ys] = [zone.map(([x]) => x), zone.map(([, y]) => y)]
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  const middle: XY = [(x0 + x1) / 2, (y0 + y1) / 2]
+  const room = (xy: XY) => (onFloor(zones, xy) ? Math.min(LETTER_ROOM, ...zones.flatMap((ring) => ring.map((a, i) => toLine(xy, a, ring[(i + 1) % ring.length]!)))) : -1)
+  const PARTS = 24
+  let [best, most, closest] = [middle, room(middle), 0]
+  for (let i = 1; i < PARTS; i++) {
+    for (let j = 1; j < PARTS; j++) {
+      const xy: XY = [x0 + ((x1 - x0) * i) / PARTS, y0 + ((y1 - y0) * j) / PARTS]
+      const [free, away] = [room(xy), distance(xy, middle)]
+      if (free > most + 1 || (free > most - 1 && away < closest)) [best, most, closest] = [xy, free, away]
+    }
+  }
+  return best
+}
+
+/** How far a place is from the line between two others. */
+function toLine([x, y]: XY, [ax, ay]: XY, [bx, by]: XY): number {
+  const [dx, dy] = [bx - ax, by - ay]
+  const along = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)))
+  return Math.hypot(x - ax - along * dx, y - ay - along * dy)
+}
+
+/** Where each site letter goes: in its plant zone when we have one. */
 export function siteLetters(info: MapInfo, zones: XY[][], map: string): { name: SiteName; xy: XY; zone: XY[] | null }[] {
-  const middles = zones.map((ring): XY => {
-    const [xs, ys] = [ring.map(([x]) => x), ring.map(([, y]) => y)]
-    return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
-  })
+  // A hole in a zone is not a zone.
+  const whole = zones.filter((ring) => !zones.some((other) => other !== ring && ring.every((xy) => onFloor([other], xy))))
+  const places = whole.map((zone) => ({ zone, xy: letterPlace(zone, zones) }))
   return siteEntries(info.sites).map(([name, listed]) => {
     const site = realign(listed, map)
-    const [near] = middles.map((xy, i) => ({ xy, zone: zones[i]! })).sort((a, b) => distance(a.xy, site) - distance(b.xy, site))
+    const [near] = [...places].sort((a, b) => distance(a.xy, site) - distance(b.xy, site))
     return { name, ...(near && distance(near.xy, site) < ZONE_REACH ? near : { xy: site, zone: null }) }
   })
 }

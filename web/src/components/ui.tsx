@@ -107,7 +107,7 @@ export function Notice({ children }: { children: ReactNode }) {
 export function Credits() {
   return (
     <footer className="footer">
-      {APP_NAME} stands for {APP_FULL_NAME}. Match data: GRID and Cloud9. Location names, agent pictures and icons: valorant-api.com. The pictures and icons belong to Riot Games, which doesn't endorse this app.
+      {APP_NAME} stands for {APP_FULL_NAME}. Match data: GRID and Cloud9. Location names, agent pictures and icons: valorant-api.com. Map outlines: traced from the game's minimaps. The maps, pictures and icons belong to Riot Games, which doesn't endorse this app.
     </footer>
   )
 }

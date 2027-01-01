@@ -1,7 +1,7 @@
 import type { AbilityUse, Habits, Round, Series } from '../data/types.ts'
 import { KINDS, kindOf, type Kind } from './abilities.ts'
 import { readable } from './names.ts'
-import type { MatchWindow, SideFilter } from './params.ts'
+import type { MatchWindow, ReportParams, SideFilter } from './params.ts'
 
 export interface MapCount {
   map: string
@@ -23,6 +23,10 @@ export function mapsPlayed(habits: Habits): MapCount[] {
     .sort((a, b) => b.rounds - a.rounds || a.map.localeCompare(b.map))
 }
 
+/** The map a link asks for, or the one they play most when they never played it. */
+export const mapShown = (played: MapCount[], wanted: string | null): string | null =>
+  (played.find((m) => m.map === wanted) ?? played[0])?.map ?? null
+
 /** Narrows the rounds a report looks at. Null means any. */
 export interface Setting {
   patch: string | null
@@ -41,6 +45,20 @@ export function matchesOnMap(habits: Habits, map: string, window: MatchWindow, s
   const played = new Set(habits.rounds.filter((r) => r.map === map && fits(r, setting)).map((r) => r.series))
   const series = habits.series.filter((s) => played.has(s.id))
   return window === 'all' ? series : series.slice(-Number(window))
+}
+
+/**
+ * The same report on another map. A spot, a time and a round belong to the old map.
+ * The pages drop players, agents, abilities, sites and signs that the new map doesn't have.
+ */
+export function toMap(habits: Habits, params: ReportParams, map: string): ReportParams {
+  const rounds = habits.rounds.filter((r) => r.map === map)
+  const patch = rounds.some((r) => r.patch === params.patch) ? params.patch : null
+  // Both can exist on this map, but never together.
+  const comp = rounds.some((r) => fits(r, { patch, comp: params.comp })) ? params.comp : null
+  // Without its ability, a link with no types would go back to the first ones.
+  const kinds = params.kinds ?? (params.ability ? [kindOf(params.ability)] : null)
+  return { ...params, map, patch, comp, kinds, spot: null, time: null, round: null }
 }
 
 export interface Sample {

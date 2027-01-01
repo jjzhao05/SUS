@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Odds, Replay, Snapshot } from '../src/data/types.ts'
-import { SIGN_LABEL, clock, endOf, evidence, findJumps, frameAt, killsOf, knownAt, reasonsBetween, reasonsNow, verdict, withEveryReason } from '../src/lib/replay.ts'
+import { SIGN_LABEL, clock, endOf, endingOf, evidence, findJumps, frameAt, killsOf, knownAt, reasonsBetween, reasonsNow, withEveryReason } from '../src/lib/replay.ts'
 import { pathsOf } from '../src/lib/motion.ts'
 import { round, use } from './fixtures.ts'
 
@@ -129,9 +129,28 @@ describe('reasons', () => {
 })
 
 describe('the result', () => {
-  it('counts right picks and when they became right for good', () => {
-    expect(verdict([moment(0, 0.2), moment(2, 0.7), moment(4, 0.2)])).toEqual({ right: 2, total: 3, since: 4 })
-    expect(verdict([moment(0, 0.2), moment(2, 0.7)]).since).toBeNull()
+  const gone = { next_site: 'nowhere' as const }
+
+  it('says when the model picked the site for good', () => {
+    const made = [moment(0, 0.2), moment(2, 0.7), moment(4, 0.2)]
+    expect(endingOf({ attack_site: 'B', snapshots: made })).toMatchObject({ site: 'B', pick: 'B', since: 4 })
+    expect(endingOf({ attack_site: 'B', snapshots: made.slice(0, 2) })).toMatchObject({ pick: 'A', since: null })
+  })
+
+  it('stops at the last moment they were at the site', () => {
+    const made = [moment(0, 0.2), moment(2, 0.7, gone), moment(4, 0.7, gone)]
+    const { last, since } = endingOf({ attack_site: 'B', snapshots: made })
+    expect([last.t, since]).toEqual([0, 0])
+  })
+
+  it('knows when they never reached a site', () => {
+    const made = [moment(0, 0.2, gone), moment(2, 0.05, { ...gone, odds: { A: 0.1, B: 0.1, nowhere: 0.8 } })]
+    expect(endingOf({ attack_site: null, snapshots: made })).toMatchObject({ site: 'nowhere', since: 2 })
+  })
+
+  it('uses the last odds when a quick plant came after them', () => {
+    const made = [moment(0, 0.2), moment(2, 0.2)]
+    expect(endingOf({ attack_site: 'A', snapshots: made })).toMatchObject({ last: made[1], pick: 'B', since: null })
   })
 })
 

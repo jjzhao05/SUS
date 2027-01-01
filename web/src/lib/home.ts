@@ -68,13 +68,7 @@ export function homeView(
   const walls = shape?.walls ?? []
 
   const letters = siteLetters(info, shape?.plants ?? [], map)
-  const sites = letters.map(({ name, xy }): Site => {
-    const ring = shape?.plants.find((r) => {
-      const [[x0, y0], [x1, y1]] = corners(r)
-      return distance([(x0 + x1) / 2, (y0 + y1) / 2], xy) < 1
-    })
-    return { name, xy, zone: ring ? corners(ring) : null }
-  })
+  const sites = letters.map(({ name, xy, zone }): Site => ({ name, xy, zone: zone && corners(zone) }))
 
   const attacks = selectSample(habits, map, matches, 'attack').rounds
   const names = letters.map((s) => s.name)

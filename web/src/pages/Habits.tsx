@@ -33,7 +33,7 @@ import { takeaway } from '../lib/summary.ts'
 import { inRange, roundsPerStep, timeSteps, type TimeRange } from '../lib/times.ts'
 
 export function HabitsPage() {
-  return <ReportPage name="Habits">{(data) => <Report {...data} />}</ReportPage>
+  return <ReportPage name="Habits">{(data) => <Report key={data.habits.team + data.map} {...data} />}</ReportPage>
 }
 
 const LISTED = 5
@@ -257,8 +257,6 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
   return (
     <ReportFrame
       title="Where do they use utility?"
-      team={habits.name}
-      map={map}
       basis={`${matchesText(matches, sample.matches, Boolean(patch || comp))}, ${count(sample.rounds.length, 'round')}`}
       detailsRef={rightPanel}
       filters={

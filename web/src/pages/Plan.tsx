@@ -84,8 +84,6 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
     <>
       <ReportFrame
         title="What should we do?"
-        team={habits.name}
-        map={map}
         basis={basis}
         filters={
           <>

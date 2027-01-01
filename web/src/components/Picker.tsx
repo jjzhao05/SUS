@@ -52,7 +52,13 @@ export function Picker({ label, items, value, onChange, all, placeholder, disabl
   const lastPinned = found.findLastIndex((i) => pins.includes(i.value))
 
   useEffect(() => {
-    if (open) list.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
+    const box = list.current
+    const item = box?.querySelector('[data-active]')
+    if (!open || !box || !item) return
+    // Only the list scrolls. scrollIntoView would move the whole page too.
+    const [outer, inner] = [box.getBoundingClientRect(), item.getBoundingClientRect()]
+    if (inner.top < outer.top) box.scrollTop -= outer.top - inner.top
+    else if (inner.bottom > outer.bottom) box.scrollTop += inner.bottom - outer.bottom
   }, [open, active])
   useEffect(() => {
     if (follow.current === null) return

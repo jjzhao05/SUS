@@ -8,30 +8,26 @@ import { EXAMPLE_MAP, EXAMPLE_TEAM, FEW_ROUNDS } from '../config.ts'
 import { loadHabits, loadReplay, loadReplayList, loadTeams } from '../data/source.ts'
 import type { Replay, Team } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
-import { mapsPlayed, selectSample } from '../lib/filters.ts'
+import { mapsPlayed } from '../lib/filters.ts'
 import { homeView, type HomeView, type PinType } from '../lib/home.ts'
-import { count, readable, readableDate, SIDE_LABEL } from '../lib/names.ts'
-import { DEFAULTS, matchChoices, parseParams, toSearch, type MatchWindow, type ReportParams, type SideFilter } from '../lib/params.ts'
+import { count, readable, readableDate } from '../lib/names.ts'
+import { DEFAULTS, parseParams, toSearch, type ReportParams } from '../lib/params.ts'
 import { clearRecent, paramsOf, readRecent } from '../lib/recent.ts'
 import { percent } from '../lib/stats.ts'
 import { STEPS } from '../steps.ts'
 import { loadMapFiles } from '../components/Report.tsx'
 
-const MATCH_ITEMS = [
-  { value: '5', name: 'Last 5 on this map' },
-  { value: '10', name: 'Last 10 on this map' },
-  { value: 'all', name: 'All on this map' },
-]
-const SIDE_ITEMS = (['both', 'attack', 'defense'] as const).map((side) => ({ value: side, name: SIDE_LABEL[side] }))
 const NO_TEAMS: Team[] = []
 
 export function OpponentPage() {
   usePageTitle('Pick an opponent')
   const [search, setSearch] = useSearchParams()
-  const params = matchChoices(parseParams(search))
+  // Reports always open with all matches and both sides. Habits has the filters for those.
+  const { team: wantedTeam, map: wantedMap } = parseParams(search)
+  const params: ReportParams = { ...DEFAULTS, team: wantedTeam, map: wantedMap }
   const teams = useResource('teams', loadTeams)
   const { state } = useLocation()
-  // "Change opponent" on the other pages opens the picker, once it is there and the page has settled.
+  // "Change opponent" on the other pages goes to the picker, once it is there and the page has settled.
   const choose = teams.status === 'ready' && state?.choose === true
   useEffect(() => {
     if (!choose) return
@@ -45,8 +41,6 @@ export function OpponentPage() {
   const maps = useMemo(() => (data ? mapsPlayed(data) : []), [data])
   // A map from the link, if this team has played it. Otherwise the one they play most.
   const map = maps.find((m) => m.map === params.map)?.map ?? maps[0]?.map ?? null
-  const { matches, side } = params
-  const sample = useMemo(() => (data && map ? selectSample(data, map, matches, side) : null), [data, map, matches, side])
 
   const change = (next: Partial<ReportParams>) => setSearch(toSearch({ ...params, ...next }), { replace: true, preventScrollReset: true })
 
@@ -137,9 +131,7 @@ export function OpponentPage() {
                   items={mapItems}
                   onChange={(m) => change({ map: m })}
                 />
-                <Picker label="Matches" value={matches} items={MATCH_ITEMS} onChange={(m) => change({ matches: m as MatchWindow })} />
-                <Picker label="Their side" value={side} items={SIDE_ITEMS} onChange={(s) => change({ side: s as SideFilter })} />
-                {sample && sample.rounds.length > 0 ? (
+                {map ? (
                   <Link className="button" to={`/habits${toSearch({ ...params, map })}`}>
                     Get scouting report
                   </Link>
@@ -151,13 +143,11 @@ export function OpponentPage() {
               </div>
               {failed && <ErrorMessage error={failed.error} retry={failed.retry} what={failed.what} />}
               {files.status === 'error' && <ErrorMessage error={files.error} retry={files.retry} what="map list" />}
-              {map && sample && sample.available < Number(matches) && (
-                <Notice>
-                  Only {count(sample.available, 'match', 'matches')} on {readable(map)} {sample.available === 1 ? 'is' : 'are'} available, not {matches}.
-                </Notice>
-              )}
               <div className="dock-foot">
-                <Recent onPick={(report) => change(matchChoices(paramsOf(report)))} />
+                <Recent onPick={(report) => {
+                  const { team, map } = paramsOf(report)
+                  change({ team, map })
+                }} />
               </div>
             </form>
           ) : (

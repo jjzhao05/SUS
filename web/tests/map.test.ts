@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MapInfo } from '../src/data/types.ts'
 import { createProjection, drawnArea } from '../src/lib/coords.ts'
-import { above, close, createGrid, dropSmall, edges, fillHoles, rectangleAround, straighten, type Grid } from '../src/lib/outline.ts'
+import { close, createGrid, dropSmall, edges, fillHoles, straighten, type Grid } from '../src/lib/outline.ts'
 import { traceMap } from '../src/lib/traceMap.ts'
 
 const box = { minX: -1000, minY: -2000, maxX: 3000, maxY: 4000 }
@@ -68,33 +68,42 @@ describe('map outlines', () => {
     )
   })
 
-  const rules = { tolerance: 1.7, slant: 9, step: 2 }
+  const rules = { tolerance: 1.6, flat: 1.2, straight: 7, step: 1.5 }
   const sorted = (ring: [number, number][]) => ring.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`).sort()
-  it('gives a room with worn-off corners and a bumpy wall four sharp corners', () => {
-    const room: [number, number][] = [[3, 0], [20, 0], [20, 1], [25, 1], [25, 0], [37, 0], [40, 3], [40, 27], [37, 30], [3, 30], [0, 27], [0, 3]]
+  it('makes a wall with a bump of one pixel straight', () => {
+    const room: [number, number][] = [[0, 0], [20, 0], [20, 1], [25, 1], [25, 0], [40, 0], [40, 30], [0, 30]]
     expect(sorted(straighten(room, rules))).toEqual(['0,0', '0,30', '40,0', '40,30'])
   })
-  it('keeps long slanted walls and real steps', () => {
+  it('makes a slanted wall out of small steps', () => {
+    const steps: [number, number][] = Array.from({ length: 20 }, (_, i): [number, number][] => [[20 + i, i], [21 + i, i]]).flat()
+    const wall: [number, number][] = [[0, 0], ...steps, [40, 20], [40, 40], [0, 40]]
+    expect(straighten(wall, rules).length).toBeLessThanOrEqual(6)
+  })
+  it('keeps long slanted walls, real steps and thin walls', () => {
     const wall: [number, number][] = [[0, 0], [40, 0], [40, 20], [20, 40], [10, 40], [10, 30], [0, 30]]
     expect(sorted(straighten(wall, rules))).toEqual(sorted(wall))
+    const thin: [number, number][] = [[0, 0], [40, 0], [40, 3], [0, 3]]
+    expect(sorted(straighten(thin, rules))).toEqual(sorted(thin))
   })
-  it('fits a rectangle, turned when the box is turned', () => {
-    const block: [number, number][] = Array.from({ length: 50 }, (_, i) => [i % 10, Math.floor(i / 10)])
-    expect(rectangleAround(block)).toMatchObject({ corners: [[0, 0], [10, 0], [10, 5], [0, 5]], filled: 1 })
-    const turned: [number, number][] = []
-    for (let x = 0; x < 40; x++) for (let y = 0; y < 40; y++) if (Math.abs(x - y) < 6 && Math.abs(x + y - 40) < 28) turned.push([x, y])
-    const [a, b] = rectangleAround(turned).corners
-    expect(Math.abs(a![0] - b![0])).toBeGreaterThan(3)
-    expect(Math.abs(a![1] - b![1])).toBeGreaterThan(3)
+  it('finds the walls, a pillar, a box, a ledge and the plant zone on a minimap', () => {
+    const side = 1024
+    const data = new Uint8Array(side * side * 4)
+    const paint = (x0: number, y0: number, x1: number, y1: number, color: number[]) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set(color, (y * side + x) * 4)
+    }
+    const [white, light, gray, yellow, nothing] = [[255, 255, 255, 255], [208, 208, 208, 255], [117, 117, 117, 255], [150, 150, 112, 255], [0, 0, 0, 0]]
+    paint(99, 99, 401, 301, white)
+    paint(101, 101, 399, 299, gray)
+    paint(300, 200, 360, 260, white)
+    paint(302, 202, 358, 258, nothing)
+    paint(120, 120, 200, 200, yellow)
+    paint(240, 120, 260, 140, light)
+    paint(241, 121, 259, 139, gray)
+    paint(120, 250, 180, 251, light)
+    const { walls, boxes, plants } = traceMap({ width: side, height: side, data })
+    expect(walls.map(sorted)).toEqual([['100,100', '100,300', '400,100', '400,300'], ['301,201', '301,259', '359,201', '359,259']])
+    expect(plants.map(sorted)).toEqual([['120,120', '120,200', '200,120', '200,200']])
+    expect(boxes).toHaveLength(2)
+    expect(sorted(boxes[0]!)).toEqual(['240,120', '240,140', '260,120', '260,140'])
   })
-  it('finds the room, the box in it and the plant zone', () => {
-    const [visits, plants] = [createGrid(80, 80), createGrid(80, 80)]
-    for (let x = 10; x < 70; x++) for (let y = 10; y < 70; y++) if (x < 30 || x >= 38 || y < 30 || y >= 40) visits.data[x * 80 + y] = 20
-    for (let x = 45; x < 65; x += 2) for (let y = 45; y < 65; y += 2) plants.data[x * 80 + y] = 1
-    const { walls, boxes, plants: zones } = traceMap({ visits, plants, paths: visits }, false)
-    expect(walls.map(sorted)).toEqual([['10,10', '10,70', '70,10', '70,70']])
-    expect(boxes.map(sorted)).toEqual([['30,30', '30,40', '38,30', '38,40']])
-    expect(zones).toHaveLength(1)
-  })
-  it('compares strictly, so empty floor stays empty', () => expect(count(above(createGrid(3, 3), 0))).toBe(0))
 })

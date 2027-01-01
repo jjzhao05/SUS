@@ -2,7 +2,7 @@ import type { AbilityUse, OperatorEntry, Round, XY } from '../data/types.ts'
 import { isAimed, kindOf } from './abilities.ts'
 import type { Mark } from './marks.ts'
 import type { Where } from './params.ts'
-import { describeSpot, distance } from './spots.ts'
+import { describeSpot, distance, onFloor } from './spots.ts'
 
 /** One use of an ability, or one recorded moment of a player with the Operator. Positions are in centimeters. */
 export interface Use {
@@ -232,18 +232,6 @@ export const byWhat = (uses: Use[]): { what: string; uses: Use[]; rounds: number
   [...Map.groupBy(uses, (u) => u.what)]
     .map(([what, mine]) => ({ what, uses: mine, rounds: roundCount(mine) }))
     .sort((a, b) => b.rounds - a.rounds || b.uses.length - a.uses.length)
-
-/** Whether a place is on the floor: inside an odd number of wall lines. */
-export function onFloor(walls: XY[][], [x, y]: XY): boolean {
-  let inside = false
-  for (const ring of walls) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [[x1, y1], [x2, y2]] = [ring[i]!, ring[j]!]
-      if (y1 > y !== y2 > y && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) inside = !inside
-    }
-  }
-  return inside
-}
 
 /** Moves a place that falls in a wall to the closest floor, up to 10 m away. */
 export function toFloor(walls: XY[][], [x, y]: XY): XY {

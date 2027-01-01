@@ -63,6 +63,10 @@ const HEAT_CURVE = 1.4
 const HEADER = 56
 /** The height of the line below the map. */
 const CAPTION = 28
+/** From the map to the line below it. */
+const CAPTION_GAP = 8
+/** From the form to that line, when they stand side by side. */
+const CARD_GAP = 24
 /** Free space around the map, next to the text and the edges. */
 const ROOM = { wide: 32, narrow: 12 }
 /** The closest view, when the heatmap has the whole screen. */
@@ -147,6 +151,7 @@ function prepare(info: MapInfo, shape: MapShape | null, view: HomeView, ramp: [n
       ? { x: (busiest % field.nx) * HOME_HEAT.step, y: Math.floor(busiest / field.nx) * HOME_HEAT.step }
       : { x: (left + right) / 2, y: (top + bottom) / 2 },
     pins: view.pins.map(({ xy }) => toScreen(xy)),
+    sites: view.sites.map(({ xy }) => toScreen(xy)),
   }
 }
 type Ground = ReturnType<typeof prepare>
@@ -171,7 +176,7 @@ function prepareRound(replay: Replay, shape: MapShape | null, sites: Site[], red
 type Round = ReturnType<typeof prepareRound>
 
 /** The screen that the text leaves free at each stop: beside it, or above it on a phone. */
-function freeSpace(track: HTMLElement, stops: HTMLElement[], stop: number, width: number, height: number): Box {
+function freeSpace(track: HTMLElement, stops: HTMLElement[], stop: number, ground: Ground, width: number, height: number): Box {
   const small = width <= NARROW
   const room = small ? ROOM.narrow : ROOM.wide
   const start = track.getBoundingClientRect().top
@@ -180,14 +185,17 @@ function freeSpace(track: HTMLElement, stops: HTMLElement[], stop: number, width
     const dock = track.querySelector('.dock')
     const title = track.querySelector('h1')
     const lead = track.querySelector('.home-lead')
-    if (dock) free.bottom = dock.getBoundingClientRect().top - start - room / 2 - CAPTION
+    if (small && dock) free.bottom = dock.getBoundingClientRect().top - start - room / 2 - CAPTION
     if (small && lead) free.top = lead.getBoundingClientRect().bottom - start + room
     if (!small && title) {
       // The words of the title, which are narrower than its box.
       const words = document.createRange()
       words.selectNodeContents(title)
-      free.left = words.getBoundingClientRect().right + room
-      free.top = HEADER + room / 2
+      free.left = Math.max(words.getBoundingClientRect().right, lead?.getBoundingClientRect().right ?? 0) + room
+      free.top = HEADER + 14
+      free.bottom = height - CAPTION - CAPTION_GAP
+      const card = cardOf(track)
+      if (card) return besideCard(free, card, track.querySelector<HTMLElement>('.home-shown')?.offsetWidth ?? 0, ground, width, height)
     }
   } else {
     const panel = stops[stop - 1]!.querySelector<HTMLElement>('.home-panel')!
@@ -197,6 +205,25 @@ function freeSpace(track: HTMLElement, stops: HTMLElement[], stop: number, width
   free.right = Math.max(free.right, free.left + 80)
   free.bottom = Math.max(free.bottom, free.top + 80)
   return free
+}
+
+/** The form at the top of the page, before any scrolling. */
+function cardOf(track: HTMLElement): Box | null {
+  const card = track.querySelector('.dock')?.getBoundingClientRect()
+  const start = track.getBoundingClientRect().top
+  return card ? { left: card.left, right: card.right, top: card.top - start, bottom: card.bottom - start } : null
+}
+
+/** The whole height for the map, with its line beside the form. Above the form when that would hide the line, a label's spot or a site's letter. */
+function besideCard(free: Box, card: Box, caption: number, ground: Ground, width: number, height: number): Box {
+  const map = Math.min(free.right - free.left, ((free.bottom - free.top) * ground.width) / ground.height)
+  // Far enough to the right for the line to be in the middle of the map, if there is room.
+  const middle = Math.min(Math.max((free.left + free.right) / 2, card.right + CARD_GAP + caption / 2), free.right - map / 2)
+  const beside = { ...free, left: 2 * middle - free.right }
+  const scene = sceneAt(0, 1, ground, beside, width, height)
+  const hidden = [...ground.pins, ...ground.sites].some((p) => touch(around(onScreen(p, scene, width, height), 14), card, 0))
+  if (!hidden && free.right - card.right - CARD_GAP >= caption) return beside
+  return { ...free, bottom: Math.max(free.top + 80, card.top - CAPTION - CAPTION_GAP) }
 }
 
 const LAYERS = ['pins', 'heat', 'odds', 'play', 'plan'] as const
@@ -312,7 +339,7 @@ export function HomeMap({ info, shape, view, replay, description, caption, tip, 
       // Everything follows the scroll position directly, so the map can never be behind its box.
       const part = next ? clamp((scrolled - here.to) / (next.from - here.to)) : 0
       const pause = at > 0 ? clamp((scrolled - here.from) / (here.to - here.from)) : 0
-      const scene = (stop: number, pause = 1) => sceneAt(stop, pause, ground, freeSpace(area, stops, stop, width, height), width, height)
+      const scene = (stop: number, pause = 1) => sceneAt(stop, pause, ground, freeSpace(area, stops, stop, ground, width, height), width, height)
       const camera = calm.matches ? scene(at + Math.round(part)) : part > 0 ? between(scene(at), scene(at + 1, 0), part) : scene(at, pause)
       // The round runs from the moment the players start to show until they are gone again.
       const [before, play, after] = [holds[PLAYS - 1], holds[PLAYS], holds[PLAYS + 1]]
@@ -324,11 +351,15 @@ export function HomeMap({ info, shape, view, replay, description, caption, tip, 
       if (at > 0 || part > WAY.leave[1] / 2) setOpen(null)
 
       draw(g, { width, height, ground, view, round: live.current.round, camera, full: scene(NUMBERS).zoom, grow: live.current.grow })
-      if (labels.current) placePins(labels.current, view, ground, camera, scene(0), freeSpace(area, stops, 0, width, height), width, height)
+      if (labels.current) placePins(labels.current, view, ground, camera, scene(0), freeSpace(area, stops, 0, ground, width, height), width > NARROW ? cardOf(area) : null, width, height)
       if (line.current) {
         const top = scene(0)
         const { x, y } = onScreen({ x: (ground.left + ground.right) / 2, y: ground.bottom }, top, width, height)
-        line.current.style.transform = `translate(${x.toFixed(1)}px, ${(y + 8).toFixed(1)}px) translateX(-50%)`
+        const half = line.current.offsetWidth / 2
+        const card = width > NARROW ? cardOf(area) : null
+        // Off the middle of the map if the form would cover it there.
+        const middle = card && y + CAPTION > card.top ? clamp(x, card.right + CARD_GAP + half, width - ROOM.wide - half) : x
+        line.current.style.transform = `translate(${middle.toFixed(1)}px, ${(y + CAPTION_GAP).toFixed(1)}px) translateX(-50%)`
         line.current.style.opacity = String(camera.pins)
       }
       if (badges.current) {
@@ -431,7 +462,7 @@ const TOPS = [18, 26, ...Array.from({ length: 30 }, (_, i) => LABEL.stem + i * 8
 const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
 
 /** The best place for each label: close to its spot, above it when there is room. */
-function arrange(spots: Spot[], letters: Box[], free: Box): Place[] {
+function arrange(spots: Spot[], letters: Box[], free: Box, card: Box | null): Place[] {
   const { gap, dot, height } = LABEL
   const dots = spots.map((spot) => around(spot, dot))
   let best: { total: number; places: Place[] } = { total: Infinity, places: [] }
@@ -454,7 +485,7 @@ function arrange(spots: Spot[], letters: Box[], free: Box): Place[] {
           const cost =
             (top < 0 ? Math.abs(-top - height - LABEL.stem) : 60 + top) + Math.abs(shift) * 0.4 +
             (box.top < free.top || box.bottom > free.bottom ? COST.label : 0) +
-            COST.label * (hits(boxes) + hits(dots)) +
+            COST.label * (hits(boxes) + hits(dots) + (card && touch(box, card, gap) ? 1 : 0)) +
             COST.line * (hits(lines) + hits(boxes, line, 0)) +
             COST.letter * hits(letters)
           if (!pick || cost < pick.cost) pick = { cost, place: { top, shift }, box, line }
@@ -473,18 +504,18 @@ function arrange(spots: Spot[], letters: Box[], free: Box): Place[] {
 const arranged = new WeakMap<HTMLElement, { key: string; places: Place[] }>()
 
 /** Puts the labels on the map. Their places are chosen for the top of the page, so they don't jump around while the map moves. */
-function placePins(labels: HTMLElement, view: HomeView, ground: Ground, camera: Scene, rest: Scene, free: Box, width: number, height: number) {
+function placePins(labels: HTMLElement, view: HomeView, ground: Ground, camera: Scene, rest: Scene, free: Box, card: Box | null, width: number, height: number) {
   const atRest = (xy: XY) => onScreen(ground.toScreen(xy), rest, width, height)
   const found = [...labels.querySelectorAll<HTMLElement>('[data-pin]')].flatMap((element) => {
     const pin = view.pins.find((p) => p.type === element.dataset.pin)
     const button = element.querySelector('button')
     return pin && button ? [{ element, pin, spot: { ...atRest(pin.xy), half: button.offsetWidth / 2 } }] : []
   })
-  const key = JSON.stringify([found.map(({ spot }) => [spot.x, spot.y, spot.half]), free].flat(), (_, v: unknown) => (typeof v === 'number' ? Math.round(v) : v))
+  const key = JSON.stringify([found.map(({ spot }) => [spot.x, spot.y, spot.half]), free, card].flat(), (_, v: unknown) => (typeof v === 'number' ? Math.round(v) : v))
   let saved = arranged.get(labels)
   if (saved?.key !== key) {
     const letters = view.sites.map(({ xy }) => around(atRest(xy), 12))
-    saved = { key, places: arrange(found.map(({ spot }) => spot), letters, free) }
+    saved = { key, places: arrange(found.map(({ spot }) => spot), letters, free, card) }
     arranged.set(labels, saved)
   }
   found.forEach(({ element, pin, spot: { x, y } }, i) => {
@@ -504,8 +535,10 @@ function placePins(labels: HTMLElement, view: HomeView, ground: Ground, camera: 
     if (!tip) return
     // The note goes below its label, or above it where the form would cover it.
     const below = top + LABEL.height + 8
-    style.setProperty('--tip-top', `${y + below + tip.offsetHeight > free.bottom ? top - 8 - tip.offsetHeight : below}px`)
-    style.setProperty('--tip', `${clamp(x - tip.offsetWidth / 2, 12, width - tip.offsetWidth - 12) - x}px`)
+    const left = clamp(x - tip.offsetWidth / 2, 12, width - tip.offsetWidth - 12)
+    const note = { left, right: left + tip.offsetWidth, top: y + below, bottom: y + below + tip.offsetHeight }
+    style.setProperty('--tip-top', `${note.bottom > free.bottom || (card && touch(note, card, 8)) ? top - 8 - tip.offsetHeight : below}px`)
+    style.setProperty('--tip', `${left - x}px`)
   })
 }
 
@@ -750,8 +783,7 @@ function draw(g: CanvasRenderingContext2D, picture: Picture) {
       g.fillRect(left - 2, top - 2, side + 4, side + 4)
       g.fillStyle = color
       g.fillRect(left, top, side, side)
-      const edge = 3 * big
-      if (picture?.complete && picture.naturalWidth) g.drawImage(picture, left + edge, top + edge, side - 2 * edge, side - 2 * edge)
+      if (picture?.complete && picture.naturalWidth) g.drawImage(picture, left, top, side, side)
     }
     g.globalAlpha = 1
   }
