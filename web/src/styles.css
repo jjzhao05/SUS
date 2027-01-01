@@ -13,7 +13,7 @@
   /* A lighter accent, for the home page. */
   --sky: #7cc4f5;
   --on-accent: #0e1116;
-  --header: 53px;
+  --header: 56px;
   --sans: 'Inter', system-ui, sans-serif;
 
   /* Heatmaps, rarely to most often. Lightness rises at every step. The only red in the app. */
@@ -129,49 +129,123 @@ button {
 /* Header and footer */
 
 .header {
-  display: flex;
-  align-items: center;
-  gap: 0 18px;
+  position: sticky;
+  z-index: 6;
+  top: 0;
+  display: grid;
+  grid-template-columns: 308px minmax(0, 1fr) 316px;
   height: var(--header);
-  padding: 0 18px;
   border-bottom: 1px solid var(--line);
+  background: var(--page);
 }
 .brand {
-  color: inherit;
-  font-size: 17px;
-  font-weight: 700;
-  text-decoration: none;
-}
-.steps {
-  display: flex;
-  gap: 4px;
-}
-.header .change-opponent {
-  flex: none;
-  margin-left: auto;
-  color: var(--sky);
-  font-size: 15px;
-}
-.step {
   display: flex;
   align-items: center;
-  height: calc(var(--header) - 1px);
-  padding: 2px 11px 0;
-  border-bottom: 2px solid transparent;
+  gap: 14px;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.brand b {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  padding: 0 16px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 19px;
+  font-weight: 700;
+}
+.brand span {
   color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.steps {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  height: var(--header);
+  border-right: 1px solid var(--line);
+}
+.step {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
 }
-.step:focus-visible {
-  outline-offset: -4px;
-}
 .step:hover {
+  background: var(--raised);
   color: var(--text);
 }
 .step[aria-current] {
-  border-color: var(--accent);
+  background: var(--map-ground);
+  box-shadow: inset 0 3px 0 var(--accent);
   color: var(--text);
+}
+.step:focus-visible,
+.brand:focus-visible,
+.matchup:focus-visible,
+.header-pick:focus-visible {
+  outline-offset: -4px;
+}
+.matchup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 20px 0 14px;
+  color: inherit;
+  text-decoration: none;
+}
+.matchup:hover {
+  background: var(--raised);
+}
+.matchup-map {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  fill: var(--map-steel);
+}
+.matchup-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.matchup-text b {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.matchup-text small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.matchup-change {
+  margin-left: auto;
+  color: var(--sky);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.header-pick {
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.header-pick:hover {
+  background: #83c8f5;
 }
 .footer {
   padding: 16px 32px;
@@ -285,6 +359,16 @@ h1 {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
+}
+.line-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.line-key i {
+  width: 2px;
+  height: 13px;
+  background: var(--text);
 }
 /* What the bar is compared with. */
 .meter b {
@@ -543,22 +627,6 @@ h1 {
   background: #0c1826;
   font-size: 16px;
 }
-.header-home {
-  position: sticky;
-  z-index: 6;
-  top: 0;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  height: 56px;
-  padding: 0 24px;
-  background: var(--page);
-}
-.header-home .brand {
-  padding: 0;
-  font-weight: 700;
-}
-.header-home .text-button,
 .dock .text-button {
   min-height: 44px;
   padding: 0;
@@ -727,13 +795,6 @@ svg.ability-icon {
   line-height: 1.04;
   letter-spacing: -0.025em;
   text-wrap: balance;
-}
-.home-lead {
-  max-width: 420px;
-  margin-top: 16px;
-  color: var(--soft);
-  font-size: 18px;
-  text-wrap: pretty;
 }
 .home-shown {
   position: absolute;
@@ -931,38 +992,6 @@ svg.ability-icon {
   padding-bottom: 0;
   border-bottom: 0;
 }
-.home-end {
-  position: relative;
-  padding: 72px 24px;
-  background: var(--accent);
-  color: var(--deep);
-}
-.home-end > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-}
-.home-end h2 {
-  font-size: clamp(32px, 4vw, 52px);
-  font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: -0.025em;
-}
-.home-end button {
-  min-height: 52px;
-  padding: 0 26px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--deep);
-  color: #fff;
-  font-weight: 700;
-}
-.home-end button:focus-visible {
-  outline-color: var(--deep);
-}
-
 /* Habits page */
 
 .filters {
@@ -1117,12 +1146,9 @@ svg.ability-icon {
   padding: 20px;
   border-left: 1px solid var(--line);
 }
-.pane-left h1 {
-  font-size: 17px;
-  font-weight: 700;
-}
-.pane-left h1 + .muted {
-  font-size: 12.5px;
+.basis {
+  font-size: 15px;
+  font-weight: 600;
 }
 .pane-left h2,
 .pane-left .field legend {
@@ -1799,9 +1825,6 @@ svg.ability-icon {
   font-weight: 700;
   line-height: 1.3;
 }
-.panel-note {
-  margin-top: 16px;
-}
 .pane-right .text-button {
   padding: 4px 0;
   font-size: 13px;
@@ -2061,6 +2084,15 @@ svg.ability-icon {
 
 /* Report.tsx has the same width, for the direction of the grip. */
 @media (max-width: 940px) {
+  .header {
+    grid-template-columns: auto minmax(0, 1fr) minmax(150px, 230px);
+  }
+  .brand {
+    gap: 0;
+  }
+  .brand span {
+    display: none;
+  }
   .panes {
     --left-size: clamp(220px, var(--left, 244px), calc(100vw - var(--map-least)));
     grid-template: minmax(0, 1fr) clamp(110px, var(--below, 32dvh), calc(100dvh - 390px)) / var(--left-size) minmax(0, 1fr);
@@ -2093,26 +2125,32 @@ svg.ability-icon {
 
 /* One below the other: map, details, filters. */
 @media (max-width: 620px) {
-  .header:not(.header-home) {
-    flex-wrap: wrap;
+  .header {
+    grid-template-columns: auto minmax(0, 1fr);
     height: auto;
-    padding: 0 14px;
   }
-  .header:not(.header-home) .brand {
-    line-height: 44px;
+  .brand b {
+    min-height: 48px;
   }
   .header nav {
     order: 1;
-    width: 100%;
+    grid-column: 1 / -1;
   }
   .steps {
-    justify-content: space-between;
-    gap: 0;
+    height: 44px;
+    border-top: 1px solid var(--line);
+    border-right: 0;
   }
   .step {
-    height: 42px;
-    padding: 2px 4px 0;
+    padding: 0 2px;
     font-size: 14px;
+  }
+  li:first-child > .step {
+    border-left: 0;
+  }
+  .matchup-map {
+    width: 32px;
+    height: 32px;
   }
   .panes {
     display: flex;
@@ -2743,8 +2781,13 @@ svg.ability-icon {
   flex: none;
   margin-left: auto;
 }
-.small-note {
-  font-size: 12.5px;
+.round-head {
+  display: flex;
+  gap: 10px;
+  padding: 0 11px;
+}
+.round-head :last-child {
+  margin-left: auto;
 }
 .pane-middle > :is(.loading, .message) {
   margin: 24px;
@@ -2773,6 +2816,9 @@ textarea::placeholder {
   align-items: center;
   justify-content: space-between;
   gap: 8px 10px;
+}
+.pane-right .plan-head .panel-answer {
+  font-size: 21px;
 }
 .print-button {
   display: flex;
@@ -3191,9 +3237,6 @@ textarea::placeholder {
   .home h1 {
     max-width: none;
     font-size: 33px;
-  }
-  .home-lead {
-    font-size: 15px;
   }
   .dock {
     padding: 14px;

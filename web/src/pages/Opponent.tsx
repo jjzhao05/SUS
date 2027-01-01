@@ -18,9 +18,9 @@ import { STEPS } from '../steps.ts'
 import { loadMapFiles } from '../components/Report.tsx'
 
 const MATCH_ITEMS = [
-  { value: '5', name: 'Last 5 on this map' },
-  { value: '10', name: 'Last 10 on this map' },
-  { value: 'all', name: 'All on this map' },
+  { value: '5', name: 'Last 5' },
+  { value: '10', name: 'Last 10' },
+  { value: 'all', name: 'All' },
 ]
 const SIDE_ITEMS = (['both', 'attack', 'defense'] as const).map((side) => ({ value: side, name: SIDE_LABEL[side] }))
 const NO_TEAMS: Team[] = []
@@ -90,7 +90,7 @@ export function OpponentPage() {
     () => maps.map((m) => ({ value: m.map, name: readable(m.map), detail: count(m.matches, 'match', 'matches') })),
     [maps],
   )
-  const [usual, next, past, plan] = STEPS.slice(1) as [Step, Step, Step, Step]
+  const [habitsStep, sitesStep, replayStep, planStep] = STEPS as [Step, Step, Step, Step]
 
   return (
     <div className="home">
@@ -113,12 +113,11 @@ export function OpponentPage() {
       >
         <section className="home-hero">
           <div>
-            <h1>Scout any VALORANT team before you play them</h1>
-            <p className="home-lead">{STEPS[0]!.detail}</p>
+            <h1>Scout your next VALORANT opponent</h1>
           </div>
           {teams.status === 'ready' ? (
             <form className="dock" aria-label="Next match" onSubmit={(e) => e.preventDefault()}>
-              {params.team && !team && <Notice>That link points to a team we don't have. Pick one from the list.</Notice>}
+              {params.team && !team && <Notice>Team not found</Notice>}
               <div className="dock-fields">
                 <Picker
                   label="Opponent"
@@ -141,11 +140,11 @@ export function OpponentPage() {
                 <Picker label="Their side" value={side} items={SIDE_ITEMS} onChange={(s) => change({ side: s as SideFilter })} />
                 {sample && sample.rounds.length > 0 ? (
                   <Link className="button" to={`/habits${toSearch({ ...params, map })}`}>
-                    Get scouting report
+                    Open report
                   </Link>
                 ) : (
                   <button type="button" className="button" disabled>
-                    Get scouting report
+                    Open report
                   </button>
                 )}
               </div>
@@ -153,7 +152,7 @@ export function OpponentPage() {
               {files.status === 'error' && <ErrorMessage error={files.error} retry={files.retry} what="map list" />}
               {map && sample && sample.available < Number(matches) && (
                 <Notice>
-                  Only {count(sample.available, 'match', 'matches')} on {readable(map)} {sample.available === 1 ? 'is' : 'are'} available, not {matches}.
+                  Only {count(sample.available, 'match', 'matches')} on {readable(map)}
                 </Notice>
               )}
               <div className="dock-foot">
@@ -167,18 +166,18 @@ export function OpponentPage() {
           )}
         </section>
         <div className="home-stops">
-          <Panel step={usual}>
+          <Panel step={habitsStep}>
             <div className="home-heat" aria-hidden="true" />
             <div className="home-heat-ends">
               <span>Rarely</span>
               <span>Often</span>
             </div>
           </Panel>
-          <Panel step={next}>{view && <Odds view={view} />}</Panel>
-          <Panel step={past}>
-            {replay ? <RoundKey replay={replay} /> : replays.status === 'ready' && !roundId && where && <p className="home-note">There is no replay of {where} yet.</p>}
+          <Panel step={sitesStep}>{view && <Odds view={view} />}</Panel>
+          <Panel step={replayStep}>
+            {replay ? <RoundKey replay={replay} /> : replays.status === 'ready' && !roundId && where && <p className="home-note">No replay of {where}</p>}
           </Panel>
-          <Panel step={plan}>
+          <Panel step={planStep}>
             {view &&
               (view.plan.length > 0 ? (
                 <ol>
@@ -190,19 +189,11 @@ export function OpponentPage() {
                   ))}
                 </ol>
               ) : (
-                <p className="home-note">There are too few rounds here to suggest anything.</p>
+                <p className="home-note">Not enough rounds</p>
               ))}
           </Panel>
         </div>
       </HomeMap>
-      <section className="home-end">
-        <div>
-          <h2>{STEPS[0]!.question}</h2>
-          <button type="button" onClick={chooseOpponent}>
-            Choose an opponent
-          </button>
-        </div>
-      </section>
     </div>
   )
 }
@@ -211,11 +202,10 @@ type Step = (typeof STEPS)[number]
 
 function Panel({ step, children }: { step: Step; children: ReactNode }) {
   return (
-    <section className="home-stop" data-stop>
+    <section className="home-stop" id={step.path.slice(1)} data-stop>
       <div className="home-hold">
         <div className="home-panel">
-          <h2>{step.question}</h2>
-          <p>{step.detail}</p>
+          <h2>{step.name}</h2>
           {children}
         </div>
       </div>
@@ -225,7 +215,7 @@ function Panel({ step, children }: { step: Step; children: ReactNode }) {
 
 function Odds({ view: { odds, common } }: { view: HomeView }) {
   const top = odds.find((s) => s.site === common)?.attacked
-  if (!top) return <p className="home-note">They never attacked a site in these matches.</p>
+  if (!top) return <p className="home-note">No site attacks</p>
   return (
     <>
       <p className="home-expect">
@@ -234,8 +224,8 @@ function Odds({ view: { odds, common } }: { view: HomeView }) {
           {common}, {percent(top.part, top.whole)}
         </span>
       </p>
-      <p className="home-note">Based on {count(top.whole, 'attack round')}</p>
-      {top.whole < FEW_ROUNDS && <p className="home-note">So few rounds can easily mislead.</p>}
+      <p className="home-note">{count(top.whole, 'attack round')}</p>
+      {top.whole < FEW_ROUNDS && <p className="home-note">Small sample</p>}
     </>
   )
 }
@@ -249,6 +239,7 @@ function RoundKey({ replay }: { replay: Replay }) {
       <li>
         <i data-key="defense" /> Defenders: {replay.defense.name}
       </li>
+      <li>Scroll to play</li>
     </ul>
   )
 }
@@ -260,20 +251,20 @@ function pinTip(type: PinType, { pins }: HomeView, report: ReportParams) {
     case 'smoke':
       return {
         title: `${readable(icon)} at ${place}`,
-        text: `They smoked here in ${count(rounds, 'round')}. Where a smoke landed is estimated.`,
-        link: <Link to={to({ kinds: ['smokes'] })}>See all smokes</Link>,
+        text: `${count(rounds, 'round')}, estimated landing spot`,
+        link: <Link to={to({ kinds: ['smokes'] })}>All smokes</Link>,
       }
     case 'trap':
       return {
         title: `${readable(icon)} at ${place}`,
-        text: `They placed it from here in ${count(rounds, 'round')}.`,
-        link: <Link to={to({ kinds: ['traps'] })}>See all traps</Link>,
+        text: `Placed from here in ${count(rounds, 'round')}`,
+        link: <Link to={to({ kinds: ['traps'] })}>All traps</Link>,
       }
     case 'operator':
       return {
         title: `Operator at ${place}`,
-        text: `They held it here in ${count(rounds, 'round')}.`,
-        link: <Link to={to({ view: 'operator' })}>See Operator spots</Link>,
+        text: `Held in ${count(rounds, 'round')}`,
+        link: <Link to={to({ view: 'operator' })}>All Operator spots</Link>,
       }
   }
 }

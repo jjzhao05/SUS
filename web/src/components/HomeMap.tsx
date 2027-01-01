@@ -179,9 +179,8 @@ function freeSpace(track: HTMLElement, stops: HTMLElement[], stop: number, width
   if (stop === 0) {
     const dock = track.querySelector('.dock')
     const title = track.querySelector('h1')
-    const lead = track.querySelector('.home-lead')
     if (dock) free.bottom = dock.getBoundingClientRect().top - start - room / 2 - CAPTION
-    if (small && lead) free.top = lead.getBoundingClientRect().bottom - start + room
+    if (small && title) free.top = title.getBoundingClientRect().bottom - start + room
     if (!small && title) {
       // The words of the title, which are narrower than its box.
       const words = document.createRange()
