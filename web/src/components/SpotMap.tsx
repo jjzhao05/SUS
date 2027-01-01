@@ -1,11 +1,12 @@
-import { useImperativeHandle, useMemo, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useImperativeHandle, useMemo, useState, type ReactNode, type Ref } from 'react'
 import type { MapInfo, MapShapesFile, OperatorHit, XY } from '../data/types.ts'
 import type { Group } from '../lib/exact.ts'
-import { overlap, touches, type Rect } from '../lib/labels.ts'
+import type { Circle } from '../lib/labels.ts'
 import type { Mark } from '../lib/marks.ts'
+import { BADGE_ROUNDS, COUNT, heatOf, pileUp, shownAreas, type Pile } from '../lib/piles.ts'
 import { AgentPicture } from './Agent.tsx'
-import { Badge, heatCss, heatOf } from './Badge.tsx'
-import { HitMark } from './HabitMap.tsx'
+import { Badge, heatCss } from './Badge.tsx'
+import { HitMark } from './mapParts.tsx'
 import { at, MapStage, Tip, useZoomMap, type Point } from './ZoomMap.tsx'
 
 export interface SpotMapHandle {
@@ -42,27 +43,14 @@ interface Props {
 const MAX_ZOOM = 40
 /** From here on the exact spots show. Before that, the areas. */
 const EXACT_FROM = 2.4
-const AREAS_SHOWN = 12
-/** A spot used in this many rounds gets a badge. */
-const BADGE_ROUNDS = 3
 const SPOT_ZOOM = 18
-
-/** Badges that would touch, drawn as the first one with a count. Positions are in pixels. */
-interface Pile {
-  x: number
-  y: number
-  radius: number
-  groups: Group[]
-  /** The middle of the count, when there is one. */
-  count?: { x: number; y: number }
-}
 
 /** The map on the Habits page. It zooms, and shows each spot as a badge. */
 export function SpotMap({
   ref, map, info, shapes, marks, spots, open, pointed, hits, facing, description, names, onNames, groupAt, onHover, onOpen, tip,
 }: Props) {
   const view = useZoomMap({ map, info, shapes, most: MAX_ZOOM })
-  const { clip, shape, projection, size, controls, zoom, scale, fit, left, top, place, visible, flyTo, latest } = view
+  const { clip, shape, projection, size, zoom, scale, fit, left, top, place, pixels, visible, flyTo, latest } = view
   const { width, height, toScreen } = projection
 
   useImperativeHandle(ref, () => ({
@@ -86,35 +74,29 @@ export function SpotMap({
   }))
 
   const near = zoom > EXACT_FROM
-  const busiest = spots ? (near ? spots.exact : spots.areas)[0]?.rounds ?? 0 : 0
   const openSpot = open && open.kind !== 'circle' ? open : null
-  const piles = useMemo(() => {
-    const found: Pile[] = []
-    if (!spots || size.width === 0) return found
-    const shown = (near ? spots.exact : spots.areas.slice(0, AREAS_SHOWN)).filter((g) => g.rounds >= BADGE_ROUNDS)
-    for (const group of shown) {
-      // The open spot shows its uses instead.
-      if (group === openSpot) continue
-      const at = place(group.xy)
-      const radius = 11 + 8 * Math.sqrt(group.rounds / busiest)
-      const pile = found.find((p) => Math.hypot(p.x - at.x, p.y - at.y) < p.radius + radius + 2)
-      if (pile) pile.groups.push(group)
-      else found.push({ ...at, radius, groups: [group] })
-    }
-    const shownPiles = found.filter((p) => visible(p))
-    for (const pile of shownPiles) if (pile.groups.length > 1) pile.count = freeCorner(pile, shownPiles, controls)
-    return shownPiles
-  }, [spots, near, openSpot, busiest, size, controls, scale, left, top, projection])
+  /** The badges at a zoom, in pixels from the map's corner. */
+  const pilesAt = useCallback(
+    (zoom: number, without: Group | null = null) => {
+      if (!spots || size.width === 0) return []
+      return pileUp(zoom > EXACT_FROM ? spots.exact : shownAreas(spots.areas), (xy) => pixels(xy, zoom), 1, without)
+    },
+    [spots, size, projection],
+  )
+  const busiest = spots ? (near ? spots.exact : spots.areas)[0]?.rounds ?? 0 : 0
+  // The open spot shows its uses instead.
+  const piles = useMemo(
+    () => pilesAt(zoom, openSpot).map((p) => ({ ...p, x: p.x + left, y: p.y + top })).filter((p) => visible(p)),
+    [pilesAt, zoom, openSpot, size, left, top],
+  )
+  const badgesAt = useCallback(
+    (zoom: number) => pilesAt(zoom).flatMap((p): Circle[] => (p.groups.length > 1 ? [p, { x: p.x + COUNT * p.radius, y: p.y - COUNT * p.radius, radius: 12 }] : [p])),
+    [pilesAt],
+  )
   const rare = near && spots && openSpot?.kind !== 'smoke' ? spots.exact.filter((g) => g.rounds < BADGE_ROUNDS && g !== openSpot) : []
   const faint = rare.map((group) => ({ ...place(group.xy), group })).filter((dot) => visible(dot, 4))
 
-  const space = useMemo(
-    () => ({
-      badges: [...piles, ...(openSpot ? [{ ...place(openSpot.xy), radius: openSpot.kind === 'smoke' ? 19 : 48 }] : [])],
-      taken: piles.flatMap((p) => (p.count ? [countRect(p.count)] : [])),
-    }),
-    [piles, openSpot, size, scale, left, top],
-  )
+  const over = openSpot ? { ...place(openSpot.xy), radius: openSpot.kind === 'smoke' ? 19 : 48 } : undefined
 
   /** What the pointer is on. */
   const [under, setUnder] = useState<(Pile & { touch: boolean }) | null>(null)
@@ -179,8 +161,8 @@ export function SpotMap({
       description={description}
       names={names}
       onNames={onNames}
-      badges={space.badges}
-      taken={space.taken}
+      badgesAt={badgesAt}
+      over={over}
       onPoint={onPoint}
       onPick={onPick}
       onEscape={() => open && onOpen(null)}
@@ -250,8 +232,8 @@ export function SpotMap({
             }}
           >
             <Badge group={first} radius={pile.radius} heat={heatOf(first.rounds, busiest)} />
-            {pile.count && (
-              <span className="spot-more" style={at({ x: pile.count.x - pile.x + pile.radius, y: pile.count.y - pile.y + pile.radius })}>
+            {pile.groups.length > 1 && (
+              <span className="spot-more" style={at({ x: (1 + COUNT) * pile.radius, y: (1 - COUNT) * pile.radius })}>
                 +{pile.groups.length - 1}
               </span>
             )}
@@ -266,19 +248,6 @@ export function SpotMap({
       {openSpot?.facing && <FacingMark group={openSpot} facing={openSpot.facing} at={place(openSpot.xy)} radius={openSpot.radius * scale} />}
     </MapStage>
   )
-}
-
-const countRect = ({ x, y }: { x: number; y: number }): Rect => ({ x: x - 12, y: y - 9, width: 24, height: 18 })
-
-/** The corner of a badge where its count covers no other badge, count or button, or else the top right. */
-function freeCorner({ x, y, radius }: Pile, piles: Pile[], controls: Rect[]) {
-  const corners = [[0.8, -0.8], [-0.8, -0.8], [0.8, 0.8], [-0.8, 0.8], [0, -1], [0, 1], [-1, 0], [1, 0]].map(([dx, dy]) => ({ x: x + dx! * radius, y: y + dy! * radius }))
-  const clear = corners.filter((corner) => !controls.some((tool) => overlap(tool, countRect(corner)) > 0))
-  const free = clear.find(
-    (corner) =>
-      !piles.some((p) => (p.x !== x || p.y !== y) && (touches(countRect(corner), p) || (p.count && overlap(countRect(p.count), countRect(corner)) > 0))),
-  )
-  return free ?? clear[0] ?? corners[0]!
 }
 
 function Lines({ lines }: { lines: { x: number; y: number }[][] }) {

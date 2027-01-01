@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ExtrasFile, LeagueFile, Round, XY } from '../src/data/types.ts'
+import type { ExtrasFile, LeagueFile, MapInfo, Round, XY } from '../src/data/types.ts'
 import { isAimed, kindOf } from '../src/lib/abilities.ts'
 import { backtest } from '../src/lib/backtest.ts'
 import { withExtras, type TeamFile } from '../src/lib/extras.ts'
@@ -9,6 +9,7 @@ import { operatorHits } from '../src/lib/marks.ts'
 import { carriers, carriersByMatch, counters, forwardRounds, holdTimes, roundsOf, siteResults, timeline, usedTogether } from '../src/lib/outcomes.ts'
 import { DEFAULTS, parseParams, toSearch } from '../src/lib/params.ts'
 import { sidePlan } from '../src/lib/plan.ts'
+import { spanText } from '../src/lib/times.ts'
 import { hold, madeUpHabits, round, use } from './fixtures.ts'
 
 const r1 = round('1', 'beta', 1, 'attack')
@@ -121,14 +122,29 @@ describe('game plan', () => {
   const rounds = Array.from({ length: 20 }, (_, i): Round => ({ ...round('1', 'beta', i, 'defense'), attack_site: i < 10 ? 'A' : 'B', won: i < 2 || i >= 12 }))
   const traps = rounds.slice(0, 8).map((r) => use(r, 'p1', 'cypher', 'trapwire', { phase: 'before' }))
   const habits = { ...madeUpHabits(), rounds, abilities: traps }
+  const info: MapInfo = { bounds: { min: { x: 0, y: 0 }, max: { x: 9000, y: 9000 } }, sites: { A: [0, 0], B: [9000, 9000] } }
+  it('says what to do when they attack, and when', () => {
+    const attacks = Array.from({ length: 20 }, (_, i): Round => ({ ...round('1', 'beta', i, 'attack'), attack_site: i < 14 ? 'A' : 'B', won: i < 12 }))
+    const early = attacks.slice(13).map((r) => use(r, 'p1', 'omen', 'paranoia', { t: 8, cast_xy: [8000, 8000] }))
+    const held = attacks.slice(0, 7).map((r, i) => hold(r, 'p2', { positions: [[5, 9000, 0], [20 + i, 3000, 3000], [60, 3000, 3000]] }))
+    const arrived = new Map(attacks.map((r, i) => [r.round, i < 14 ? 40 + i : i * 10]))
+    const { suggestions } = sidePlan({ habits: { ...habits, rounds: attacks, abilities: early, operators: held }, rounds: attacks, map: 'beta', info, arrived }, 'attack')
+    expect(suggestions.map((s) => [s.text, s.when && spanText(s.when)])).toEqual([
+      ['Be ready on A', '0:43–0:50'],
+      ['Paranoia near B early? Send help to B', '0:08'],
+      ['Strengthen A', '0:43–0:50'],
+      ['Watch for the Operator at Unnamed area', expect.stringMatching(/^From/)],
+    ])
+    expect(suggestions[1]!.evidence).toBe("They then attacked B in 6 of 7 rounds (86%). Usually it's 30%.")
+  })
   it('points to the weakest site and the traps, with the numbers', () => {
-    const plan = sidePlan(habits, rounds, 'beta', 'defense', ['A', 'B'])
+    const plan = sidePlan({ habits, rounds, map: 'beta', info }, 'defense')
     expect(plan.suggestions.map((s) => s.text)).toEqual(['Attack A', 'Clear traps near Unnamed area'])
     expect(plan.suggestions[0]!.evidence).toBe('They won 2 of 10 rounds (20%) there and 80% elsewhere.')
-    expect(plan.kinds).toMatchObject([{ kind: 'traps', ability: 'trapwire', rounds: 8 }])
+    expect(plan.suggestions[1]).toMatchObject({ evidence: 'Placed from there in 8 of 8 rounds with traps, mostly Trapwire.', when: { from: 10, to: 10 } })
   })
   it('suggests nothing without enough rounds', () => {
-    expect(sidePlan(habits, rounds.slice(8, 12), 'beta', 'defense', ['A', 'B']).suggestions).toEqual([])
+    expect(sidePlan({ habits, rounds: rounds.slice(8, 12), map: 'beta', info }, 'defense').suggestions).toEqual([])
   })
 })
 

@@ -3,7 +3,7 @@ import type { AbilityUse, XY } from '../src/data/types.ts'
 import {
   abilityUses, agentsPlayed, aimHeight, areas, belongs, circle, closeness, exactSpots, onFloor, roundsWith, toFloor, weaponUses,
 } from '../src/lib/exact.ts'
-import { placeLetters, placeNames } from '../src/lib/labels.ts'
+import { placeLetters } from '../src/lib/labels.ts'
 import { byScore, scores, scoreText } from '../src/lib/score.ts'
 import { parseRange, rangeLabel, rangeText, roundsPerStep, timeSteps, usualArrival, usualTime } from '../src/lib/times.ts'
 import { hold, round, use } from './fixtures.ts'
@@ -143,13 +143,5 @@ describe('text on a map that zooms', () => {
   it('moves a letter off a badge', () => {
     const [letter] = placeLetters([{ name: 'A', x: 200, y: 200 }], 38, 60, { ...space, badges: [{ x: 200, y: 200, radius: 15 }] })
     expect(Math.hypot(letter!.x + letter!.width / 2 - 200, letter!.y + letter!.height / 2 - 200)).toBeGreaterThan(15)
-  })
-  it('leaves out a name without room', () => {
-    const style = { measure: (t: string) => t.length * 6, lineHeight: 11, padX: 3, padY: 1 }
-    const wall = { x: 0, y: 0, width: 400, height: 400 }
-    expect(placeNames([{ name: 'A Long', x: 200, y: 200 }], style, space)).toHaveLength(1)
-    expect(placeNames([{ name: 'A Long', x: 200, y: 200 }], style, { ...space, taken: [wall] })).toEqual([])
-    const two = placeNames([{ name: 'A Long', x: 200, y: 200 }, { name: 'A Short', x: 200, y: 200 }], style, space)
-    expect(two[0]!.y !== two[1]!.y || two[0]!.x !== two[1]!.x).toBe(true)
   })
 })

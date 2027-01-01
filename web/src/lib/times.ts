@@ -60,20 +60,28 @@ export const moment = (t: number) => (t < 0 ? 'Setup' : clock(t))
 /** Times further apart than this don't say when something usually happens. */
 const WIDE = 30
 
-/** The middle half of the times: "0:07–0:16". */
-export function usualTime(times: number[]): string {
-  if (times.length === 0) return 'No set time'
+/** The middle half of the times. Null when they are too far apart. */
+export function middleHalf(times: number[]): TimeRange | null {
+  if (times.length === 0) return null
   const sorted = times.toSorted((a, b) => a - b)
   const from = sorted[Math.floor((sorted.length - 1) * 0.25)]!
   const to = sorted[Math.ceil((sorted.length - 1) * 0.75)]!
-  if (to - Math.max(from, 0) > WIDE) return 'No set time'
-  return moment(from) === moment(to) ? moment(from) : `${moment(from)}–${moment(to)}`
+  return to - Math.max(from, 0) > WIDE ? null : { from, to }
 }
 
+/** "0:07–0:16", "From 0:28" when it has no end, or "No set time". */
+export function spanText(span: TimeRange | null): string {
+  if (!span) return 'No set time'
+  const [from, to] = [moment(span.from), moment(span.to)]
+  return span.to === Infinity ? `From ${from.toLowerCase()}` : from === to ? from : `${from}–${to}`
+}
+export const usualTime = (times: number[]) => spanText(middleHalf(times))
+
 /** When they usually get to a spot they then stay at: the middle of each round's first time. */
-export function usualArrival(uses: { round: string; t: number }[]): string {
+export function fromArrival(uses: { round: string; t: number }[]): TimeRange | null {
   const first = new Map<string, number>()
   for (const { round, t } of uses) first.set(round, Math.min(first.get(round) ?? Infinity, t))
   const sorted = [...first.values()].sort((a, b) => a - b)
-  return sorted.length ? `From ${moment(sorted[sorted.length >> 1]!)}` : 'No set time'
+  return sorted.length ? { from: sorted[sorted.length >> 1]!, to: Infinity } : null
 }
+export const usualArrival = (uses: { round: string; t: number }[]) => spanText(fromArrival(uses))

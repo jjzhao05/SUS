@@ -1,3 +1,6 @@
+import type { XY } from '../data/types.ts'
+import type { Rect } from './labels.ts'
+
 export interface Spot {
   x: number
   y: number
@@ -59,4 +62,31 @@ export function inRow(wanted: number[], widths: number[], from: number, to: numb
     most = at[i]! - widths[i]! / 2 - gap
   }
   return at
+}
+
+interface Named extends Spot {
+  name: string
+}
+
+/** Where the numbers of the tips go: on their spot, or beside the letter of their site. Null for tips without a place. */
+export function numbersAt(
+  tips: { at?: string | XY }[],
+  letters: Named[],
+  place: (xy: XY) => Spot,
+  gap: number,
+  area?: { width: number; height: number },
+  /** Buttons on the map. */
+  taken: Rect[] = [],
+) {
+  const isFree = ({ x, y }: Spot) => taken.every((r) => x + gap / 2 < r.x || x - gap / 2 > r.x + r.width || y + gap / 2 < r.y || y - gap / 2 > r.y + r.height)
+  const wanted = tips.flatMap(({ at }, i) => {
+    const letter = letters.find((l) => l.name === at)
+    if (letter) {
+      const sides = [[gap, 0], [-gap, 0], [0, gap], [0, -gap]].map(([x, y]) => ({ x: letter.x + x!, y: letter.y + y! }))
+      return [{ i, ...(sides.find(isFree) ?? sides[0]!) }]
+    }
+    return at && typeof at !== 'string' ? [{ i, ...place(at) }] : []
+  })
+  const spots = apart([...wanted.map(({ x, y }) => ({ x, y })), ...letters.map(({ x, y }) => ({ x, y, fixed: true }))], gap, area)
+  return tips.map((_, i) => spots[wanted.findIndex((w) => w.i === i)] ?? null)
 }

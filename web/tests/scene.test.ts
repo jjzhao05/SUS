@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Replay, Snapshot } from '../src/data/types.ts'
-import { apart, inRow } from '../src/lib/apart.ts'
+import { apart, inRow, numbersAt } from '../src/lib/apart.ts'
 import { pathsOf } from '../src/lib/motion.ts'
 import { frameAt, killsOf } from '../src/lib/replay.ts'
 import { bigMoments, momentText, oddsLine, sceneAt, smokesAt, stopAt, type ReplayView } from '../src/lib/scene.ts'
@@ -116,6 +116,16 @@ describe('keeping things apart', () => {
     for (const { x, y } of apart(Array.from({ length: 5 }, (_, i) => ({ x: i, y: 5 })), 30, { width: 300, height: 300 })) {
       expect(Math.min(x, y)).toBeGreaterThanOrEqual(14.9)
     }
+  })
+  it('puts the number of a tip on its spot, or beside the letter of its site', () => {
+    const letters = [{ name: 'A', x: 100, y: 100 }]
+    const place = ([x, y]: [number, number]) => ({ x, y })
+    const tips = [{ at: 'A' }, { at: 'A' }, {}, { at: [250, 200] as [number, number] }]
+    const numbers = numbersAt(tips, letters, place, 30, { width: 300, height: 300 })
+    expect([numbers[2], numbers[3]]).toEqual([null, { x: 250, y: 200 }])
+    expect(closest([numbers[0]!, numbers[1]!, letters[0]!])).toBeGreaterThan(29)
+    // The buttons at the right are in the way.
+    expect(numbersAt([{ at: 'A' }], letters, place, 30, undefined, [{ x: 120, y: 80, width: 40, height: 60 }])[0]!.x).toBe(70)
   })
   it('puts labels next to each other without overlap', () => {
     const row = inRow([100, 105, 290], [40, 40, 40], 0, 300)

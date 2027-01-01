@@ -177,8 +177,9 @@ export function areas(spots: Group[], map: string, floor: (xy: XY) => XY = (xy) 
       for (const part of parts) taken.add(part)
       if (parts.length === 1) return [spot]
       const uses = parts.flatMap((p) => p.uses)
-      const xy = floor(average(uses.map((u) => u.xy)))
-      return [{ kind: 'area', xy, radius: AREA, place: describeSpot(xy, map), what: spot.what, uses, rounds: roundCount(uses), facing: null, parts }]
+      const middle = floor(average(uses.map((u) => u.xy)))
+      // On its busiest spot, so the badge stays there when the area splits up.
+      return [{ kind: 'area', xy: spot.xy, radius: AREA, place: describeSpot(middle, map), what: spot.what, uses, rounds: roundCount(uses), facing: null, parts }]
     })
     .sort(byRounds)
 }

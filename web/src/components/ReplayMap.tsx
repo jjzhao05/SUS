@@ -24,6 +24,7 @@ const ROOM = 3
 const NARROW = 560
 const NOTHING: never[] = []
 const ignore = () => {}
+const noBadges = () => NOTHING
 
 /** The players on the map at one moment. */
 export function ReplayMap({ map, info, shapes, replay, scene, names, onNames }: Props) {
@@ -32,13 +33,12 @@ export function ReplayMap({ map, info, shapes, replay, scene, names, onNames }: 
   const { heads, fallen, spike, smokes } = scene
   const head = size.width < NARROW ? SMALL_HEAD : HEAD
   // Squares need more room than circles, so two corners never touch.
-  const spots = apart([...heads.map((h) => place(h.xy)), ...(spike ? [{ ...place(spike), fixed: true }] : [])], head * Math.SQRT2 + ROOM, size)
+  const spots = apart([...heads.map((h) => place(h.xy)), ...(spike ? [{ ...place(spike), fixed: true }] : [])], head * Math.SQRT2 + ROOM)
   return (
     <MapStage
       zoom={view}
       marks={NOTHING}
-      badges={NOTHING}
-      taken={NOTHING}
+      badgesAt={noBadges}
       names={names}
       onNames={onNames}
       onPoint={ignore}

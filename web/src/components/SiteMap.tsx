@@ -1,4 +1,4 @@
-import { useMemo, useState, type Ref, useImperativeHandle } from 'react'
+import { useCallback, useMemo, useState, type Ref, useImperativeHandle } from 'react'
 import type { MapInfo, MapShapesFile, SiteName } from '../data/types.ts'
 import { onFloor, type Group } from '../lib/exact.ts'
 import { placeLetters, rasterFloor, type Rect } from '../lib/labels.ts'
@@ -44,7 +44,7 @@ const LABEL = { width: 76, height: 50 }
 /** Each site's share of their attacks, as a number on a glow. */
 export function SiteMap({ ref, map, info, shapes, sites, sign, open, pointed, names, onNames, onPoint, onOpen, description }: Props) {
   const view = useZoomMap({ map, info, shapes, most: MAX_ZOOM })
-  const { shape, size, controls, projection, place, visible, gameAt, scale, left, top } = view
+  const { shape, size, controls, projection, place, pixels, rest, atRest, lock, unlock, visible, gameAt, zoom, fit } = view
   useImperativeHandle(ref, () => ({ home: view.home }))
 
   const spots = useMemo(() => siteLetters(info, shape?.plants ?? [], map), [info, shape, map])
@@ -54,17 +54,21 @@ export function SiteMap({ ref, map, info, shapes, sites, sign, open, pointed, na
     [spots, sites],
   )
 
-  const { badges, dots } = useMemo(() => {
-    const badges: { x: number; y: number; radius: number; group: Group }[] = []
-    const dots: Point[] = []
-    for (const group of sign) {
-      const spot = { ...place(group.xy), radius: SIGN_BADGE, group }
-      if (!visible(spot)) continue
-      if (badges.length < SIGNS_ON_MAP && badges.every((b) => Math.hypot(b.x - spot.x, b.y - spot.y) > 2 * SIGN_BADGE + 2)) badges.push(spot)
-      else dots.push(spot)
-    }
-    return { badges, dots }
-  }, [sign, size, scale, left, top])
+  // Chosen without looking at the view, so dragging the map never turns a dot into a badge.
+  const signsAt = useCallback(
+    (zoom: number) => {
+      const badges: { x: number; y: number; radius: number; group: Group }[] = []
+      for (const group of sign) {
+        const spot = { ...pixels(group.xy, zoom), radius: SIGN_BADGE, group }
+        if (badges.length < SIGNS_ON_MAP && badges.every((b) => Math.hypot(b.x - spot.x, b.y - spot.y) > 2 * SIGN_BADGE + 2)) badges.push(spot)
+      }
+      return badges
+    },
+    [sign, size, projection],
+  )
+  const badged = signsAt(zoom).map((b) => b.group)
+  const badges = badged.map((group) => ({ ...place(group.xy), group })).filter((b) => visible(b))
+  const dots = sign.filter((g) => !badged.includes(g)).map((g) => place(g.xy)).filter((d) => visible(d))
 
   const floor = useMemo(() => {
     if (!shape) return null
@@ -72,20 +76,22 @@ export function SiteMap({ ref, map, info, shapes, sites, sign, open, pointed, na
     const rings = shape.walls.map((ring) => ring.map((xy): [number, number] => [projection.toScreen(xy).x * k, projection.toScreen(xy).y * k]))
     return { k, ...rasterFloor(rings, 900, projection.height * k) }
   }, [shape, projection])
-  const labels = useMemo(() => {
+  const lockedLabels = useMemo(() => {
     if (size.width === 0) return []
     const share = (rect: Rect) => {
       if (!floor) return 1
-      const k = floor.k / scale
-      return floor.share({ x: (rect.x - left) * k, y: (rect.y - top) * k, width: rect.width * k, height: rect.height * k })
+      const k = floor.k / fit
+      return floor.share({ x: (rect.x - rest.x) * k, y: (rect.y - rest.y) * k, width: rect.width * k, height: rect.height * k })
     }
+    const badges = signsAt(1).map((b) => ({ ...b, x: b.x + rest.x, y: b.y + rest.y }))
     return placeLetters(
-      spots.map(({ name, xy }) => ({ name, ...place(xy), width: LABEL.width })),
+      spots.map(({ name, xy }) => ({ name, ...atRest(xy), width: LABEL.width })),
       LABEL.height,
       90,
       { taken: controls, badges, area: size, floor: share },
-    )
-  }, [spots, badges, controls, size, scale, left, top, floor])
+    ).map(lock)
+  }, [spots, signsAt, controls, size, floor, projection])
+  const labels = unlock(lockedLabels)
 
   const [under, setUnder] = useState<{ site: SiteName; at: Point } | null>(null)
   function point(next: typeof under) {
@@ -117,9 +123,8 @@ export function SiteMap({ ref, map, info, shapes, sites, sign, open, pointed, na
       description={description}
       names={names}
       onNames={onNames}
-      badges={badges}
-      taken={labels}
-      letters={false}
+      badgesAt={signsAt}
+      labels={lockedLabels}
       onPoint={(at) => {
         const site = at && siteAt(at)
         point(site ? { site, at: middle(site) } : null)

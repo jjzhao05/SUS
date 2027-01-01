@@ -1,5 +1,6 @@
-/** What the home page shows before anyone picks a team. */
-export const EXAMPLE = { team: 'Cloud9', map: 'haven' }
+/** What the home page always shows. If the team never played the map, it shows the one they play most. */
+export const EXAMPLE_TEAM = 'Cloud9'
+export const EXAMPLE_MAP = 'haven'
 
 /** Working name. To rename the app, change both of these and the <title> in index.html. */
 export const APP_NAME = 'S.U.S.'
@@ -13,6 +14,8 @@ export const HEAT_STEP = 60
 export const PLAYER_HEAT = { spread: 260, reach: 500 }
 /** The home page's heatmap is drawn larger and softer. */
 export const HOME_HEAT = { step: 120, spread: 360 }
+/** The part of a round that the home page plays while the players show, and the line behind each attacker. In seconds of the game. */
+export const HOME_ROUND = { seconds: 6.5, trail: 1 }
 /** Length of the line that shows which way a player faced. */
 export const FACING_LENGTH = 700
 /** Every map lies within this distance of the origin. A few recorded positions are far outside it, which is an error. */

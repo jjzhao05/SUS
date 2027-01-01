@@ -4,10 +4,11 @@ import type { MapInfo, MapShapesFile, XY } from '../data/types.ts'
 import { CALLOUTS } from '../lib/callouts.ts'
 import { createProjection, drawnArea } from '../lib/coords.ts'
 import { heatField } from '../lib/heat.ts'
-import { placeLetters, placeNames, rasterFloor, type Circle, type Rect } from '../lib/labels.ts'
+import { overlap, placeLetters, placeNames, rasterFloor, touches, type Circle, type Label, type Rect } from '../lib/labels.ts'
 import type { Mark } from '../lib/marks.ts'
 import { siteLetters } from '../lib/spots.ts'
-import { PlainGrid, heatImage, heatRamp, useTextWidth } from './HabitMap.tsx'
+import { ARROW, teleporterPoints, teleportersOn } from '../lib/teleporters.ts'
+import { PlainGrid, Teleporters, heatImage, heatRamp, useTextWidth } from './mapParts.tsx'
 
 /** A place in the map's box, in pixels. */
 export interface Point {
@@ -38,11 +39,20 @@ export const at = ({ x, y }: Point) => ({ left: x, top: y })
 
 export type ZoomMap = ReturnType<typeof useZoomMap>
 
+/** A label that stays on one place of the floor, however the map is zoomed. */
+export interface Locked extends Label {
+  xy: XY
+}
+
+/** Zooms at which a name can come in. */
+const LEVEL = 1.25
+const levelsTo = (most: number) => Array.from({ length: Math.floor(Math.log(most) / Math.log(LEVEL)) + 1 }, (_, i) => LEVEL ** i)
+
 /** Where the map is looking, and how to move it. MapStage draws it. */
 export function useZoomMap({ map, info, shapes, most }: { map: string; info: MapInfo; shapes: MapShapesFile | null; most: number }) {
   const clip = useId()
   const shape = shapes?.maps[map] ?? null
-  const projection = useMemo(() => createProjection(drawnArea(info, shape, [])), [info, shape])
+  const projection = useMemo(() => createProjection(drawnArea(info, shape, teleporterPoints(map))), [info, shape, map])
   const { width, height, toScreen, toGame } = projection
 
   const stage = useRef<HTMLDivElement>(null)
@@ -114,6 +124,26 @@ export function useZoomMap({ map, info, shapes, most }: { map: string; info: Map
     const { x, y } = toScreen(xy)
     return { x: left + x * scale, y: top + y * scale }
   }
+  /** From a game position to pixels from the map's corner, at any zoom. */
+  const pixels = (xy: XY, zoom: number) => {
+    const { x, y } = toScreen(xy)
+    return { x: x * scaleAt(zoom), y: y * scaleAt(zoom) }
+  }
+  /** Where the map's corner is while the whole map shows. Labels get their place in that view, so zooming and dragging can't move them. */
+  const rest = { x: (size.width - width * fit) / 2, y: (size.height - foot - height * fit) / 2 }
+  const atRest = (xy: XY) => {
+    const { x, y } = pixels(xy, 1)
+    return { x: x + rest.x, y: y + rest.y }
+  }
+  const gameAtRest = ({ x, y }: Point) => toGame((x - rest.x) / fit, (y - rest.y) / fit)
+  const lock = (label: Label): Locked => ({ ...label, xy: gameAtRest({ x: label.x + label.width / 2, y: label.y + label.height / 2 }) })
+  /** The locked labels in the current view. */
+  const unlock = <T extends Locked>(labels: T[]): T[] =>
+    labels.flatMap((label) => {
+      const { x, y } = place(label.xy)
+      const moved = { ...label, x: x - label.width / 2, y: y - label.height / 2 }
+      return overlap(moved, { x: 0, y: 0, ...size }) > 0 ? [moved] : []
+    })
   const visible = ({ x, y }: { x: number; y: number }, room = 60) => x > -room && y > -room && x < size.width + room && y < size.height + room
 
   /** Keeps what is at (x, y) in place while zooming. */
@@ -132,7 +162,7 @@ export function useZoomMap({ map, info, shapes, most }: { map: string; info: Map
 
   return {
     map, info, shape, most, clip, projection, stage, size, controls, zoom, scale, fit, left, top, latest,
-    scaleAt, keep, look, flyTo, place, visible, zoomAt, gameAt, home, show, stop,
+    scaleAt, keep, look, flyTo, place, pixels, rest, atRest, gameAtRest, lock, unlock, visible, zoomAt, gameAt, home, show, stop,
   }
 }
 
@@ -149,11 +179,12 @@ interface StageProps {
   description: string
   names: boolean
   onNames: (shown: boolean) => void
-  /** Names and letters stay clear of these. */
-  badges: Circle[]
-  taken: Rect[]
-  /** False when the page draws its own. */
-  letters?: boolean
+  /** The badges at a zoom, in pixels from the map's corner. Names and letters stay clear of them. */
+  badgesAt: (zoom: number) => Circle[]
+  /** Something open on the map, in the current view. Names below it are hidden. */
+  over?: Circle
+  /** The page's own labels, in place of the letters. */
+  labels?: Locked[]
   /** Lines in map units. */
   lines?: ReactNode
   /** Shapes in pixels. */
@@ -169,10 +200,10 @@ interface StageProps {
 
 /** A map that zooms, with its buttons, names and heatmap. Every report page puts its own marks on it. */
 export function MapStage({
-  zoom: view, marks, spread = PLAYER_HEAT.spread, contrast = 1, soft, description, names, onNames, badges, taken, letters: withLetters = true,
+  zoom: view, marks, spread = PLAYER_HEAT.spread, contrast = 1, soft, description, names, onNames, badgesAt, over, labels: own,
   lines, drawn, children, tip, onPoint, onPick, onEscape,
 }: StageProps) {
-  const { map, info, shape, most, clip, projection, stage, size, controls, zoom, scale, left, top, latest, scaleAt, keep, look, flyTo, place, zoomAt, home, stop } = view
+  const { map, info, shape, most, clip, projection, stage, size, controls, zoom, scale, fit, left, top, latest, scaleAt, keep, look, flyTo, pixels, rest, atRest, lock, unlock, zoomAt, home, stop } = view
   const { width, height, toScreen, toPath } = projection
   const walls = useMemo(() => (shape ? toPath(shape.walls) : null), [shape, toPath])
   const boxes = useMemo(() => (shape ? toPath(shape.boxes) : null), [shape, toPath])
@@ -208,27 +239,45 @@ export function MapStage({
     return { k, ...rasterFloor(rings, FLOOR_WIDTH, height * k) }
   }, [shape, width, height, toScreen])
   const letters = useMemo(() => siteLetters(info, shape?.plants ?? [], map), [info, shape, map])
-  const texts = useMemo(() => {
-    if (size.width === 0) return { letters: [], names: [] }
-    const onFloor = (rect: Rect) => {
+  // Worked out for the whole map, never for the current view.
+  const letterSpots = useMemo((): (Locked & { off: boolean })[] => {
+    if (own || size.width === 0) return []
+    const share = (rect: Rect) => {
+      const k = (floor?.k ?? 0) / fit
+      return floor ? floor.share({ x: (rect.x - rest.x) * k, y: (rect.y - rest.y) * k, width: rect.width * k, height: rect.height * k }) : 1
+    }
+    const badges = badgesAt(1).map((b) => ({ ...b, x: b.x + rest.x, y: b.y + rest.y }))
+    return placeLetters(
+      letters.map(({ name, xy }) => ({ name, ...atRest(xy) })),
+      width * fit < 430 ? 28 : 38,
+      Math.max(44, width * fit * 0.075),
+      { badges, area: size, floor: share, taken: controls },
+    ).map((l) => ({ ...lock(l), off: share(l) < 0.8 }))
+  }, [own, badgesAt, size, controls, floor, letters, projection])
+  const nameSpots = useMemo(() => {
+    if (!names || size.width === 0) return []
+    const arrows = teleportersOn(map).flatMap((t) => t.arrows.map(({ xy }) => xy))
+    const share = (rect: Rect, zoom: number) => {
       if (!floor) return 1
-      const k = floor.k / scale
-      const small = { x: (rect.x - left) * k, y: (rect.y - top) * k, width: rect.width * k, height: rect.height * k }
+      const k = floor.k / scaleAt(zoom)
+      const small = { x: rect.x * k, y: rect.y * k, width: rect.width * k, height: rect.height * k }
       // Zoomed in, a whole name can be smaller than the squares of the floor.
       return Math.min(small.width, small.height) < 12 ? Number(floor.has(small.x + small.width / 2, small.y + small.height / 2)) : floor.share(small)
     }
-    const space = { badges, area: size, floor: onFloor }
-    const sites = withLetters
-      ? placeLetters(
-          letters.map(({ name, xy }) => ({ name, ...place(xy) })),
-          width * scale < 430 ? 28 : 38,
-          Math.max(44, width * scale * 0.075),
-          { ...space, taken: [...controls, ...taken] },
-        )
-      : []
-    const callouts = names ? (CALLOUTS[map] ?? []).map(({ name, xy }) => ({ name, ...place(xy) })) : []
-    return { letters: sites.map((l) => ({ ...l, off: onFloor(l) < 0.8 })), names: placeNames(callouts, { ...NAME_STYLE, measure }, { ...space, taken: [...controls, ...taken, ...sites] }) }
-  }, [badges, taken, size, controls, scale, left, top, floor, letters, withLetters, names, map, measure, projection])
+    return placeNames(
+      (CALLOUTS[map] ?? []).map(({ name, xy }) => ({ name, ...pixels(xy, 1) })),
+      { ...NAME_STYLE, measure },
+      {
+        levels: levelsTo(most),
+        fixed: (own ?? letterSpots).map(({ width, height, xy }) => ({ width, height, ...pixels(xy, 1) })),
+        badgesAt: (zoom) => [...badgesAt(zoom), ...arrows.map((xy) => ({ ...pixels(xy, zoom), radius: ARROW * scaleAt(zoom) }))],
+        taken: controls.map((c) => ({ ...c, x: c.x - rest.x, y: c.y - rest.y })),
+        area: { x: -rest.x, y: -rest.y, ...size },
+        floor: share,
+      },
+    ).map((n) => ({ ...n, xy: projection.toGame(n.x / fit, n.y / fit) }))
+  }, [names, own, letterSpots, badgesAt, size, controls, floor, map, measure, most, projection])
+  const shownNames = unlock(nameSpots.filter((n) => zoom >= n.from - 1e-6)).filter((n) => !over || !touches(n, over))
 
   const inStage = (event: { clientX: number; clientY: number }) => {
     const area = stage.current!.getBoundingClientRect()
@@ -340,6 +389,7 @@ export function MapStage({
       <svg aria-hidden="true">
         <g transform={moveMap}>
           {!walls && <PlainGrid width={width} height={height} />}
+          <Teleporters map={map} projection={projection} />
           {walls && <path className="map-floor" d={walls} fillRule="evenodd" />}
           {plants && <path className="map-plants" d={plants} fillRule="evenodd" />}
         </g>
@@ -361,13 +411,14 @@ export function MapStage({
         {drawn}
       </svg>
       <div className="stage-marks">
-        {children}
-        {texts.letters.map((l) => (
+        {/* Below the badges, because a badge can come over a letter while zoomed in. */}
+        {unlock(letterSpots).map((l) => (
           <span key={l.lines[0]} className="map-site" data-off={l.off || undefined} style={{ left: l.x + l.width / 2, top: l.y + l.height / 2, fontSize: l.height }} aria-hidden="true">
             {l.lines[0]}
           </span>
         ))}
-        {texts.names.map((l) => (
+        {children}
+        {shownNames.map((l) => (
           <span key={l.lines.join(' ')} className="map-place" style={{ left: l.x + l.width / 2, top: l.y + l.height / 2, width: l.width, height: l.height }}>
             {l.lines.join('\n')}
           </span>

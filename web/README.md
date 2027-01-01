@@ -2,11 +2,11 @@
 
 Scouting reports for VALORANT coaches, for Category 1 of the hackathon. It combines both blueprints: utility placement and the Operator profiler.
 
-1. **Opponent:** pick a team, a map and how many matches to use. The map behind the form shows that team's real matches: scrolling moves from their habits to the site odds, a past round and the game plan. Before you pick a team it shows Cloud9 on Haven as an example.
+1. **Opponent:** pick a team, a map and how many matches to use. The map behind the form is always the same example, Cloud9 on Haven (`EXAMPLE_TEAM` and `EXAMPLE_MAP` in `src/config.ts`): scrolling moves from their habits to the site odds, a past round and the game plan.
 2. **Habits:** a map you can zoom, with the exact spots they repeat for abilities and the Operator, and a timeline of when. Click a spot to see every use, the score at the time and the rounds. The Odin and other filters are under "More", and the other cards and the round list under "More details".
 3. **Sites:** which site they usually attack and when they get there, early abilities that hint at it, and how often they switch sites.
 4. **Replay:** plays one of their past attack rounds like a video, up to the plant, with the model's odds for each site, the reasons behind them, and where they really went.
-5. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It shows what sets the team apart from all others, and whether their habits held in their latest match. It prints on two pages.
+5. **Game plan:** numbered tips for each side, on the map and in a list, with when to expect them and the numbers behind each. Below them it shows win rates, players, what sets the team apart from all others, and whether their habits held in their latest match. Both sides and your notes print on one page.
 
 What each view answers:
 
@@ -111,6 +111,7 @@ The folder only has files made by our own scripts. The organizers allow showing 
 - `src/lib/plan.ts`: the suggestions in the game plan
 - `src/lib/coords.ts`: the one function that turns game positions into screen positions
 - `src/lib/callouts.ts`: location names, from the public list at valorant-api.com
+- `src/lib/teleporters.ts`: the teleporter lines on Bind, laid out like the game's minimap
 - `src/lib/labels.ts`: places the names on the floor without overlaps
 - `src/lib/traceMap.ts`: turns recorded positions into walls, boxes and plant zones
 - `src/components/Picker.tsx`: every dropdown. Pins are kept in the browser by `src/lib/pins.ts`
@@ -136,6 +137,7 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **Usual:** all rounds of the same team, map, side and matches.
 - **Game plan:** a site is only suggested with at least 5 rounds and a 10 point difference. An ability is only named when losses and wins differ by 2.6 standard errors. It shows that the two go together, not that one causes the other. The limits are in `src/config.ts`.
 - **Last 5:** the five most recent matches in which the team played that map.
+- **Tips in the game plan:** the signs are the two clearest ones from Sites. Times are the middle half of the rounds, or "no set time" when that covers more than 30 seconds. For the Operator it is the middle of when they first get there. "Try X" is an ability that other teams used clearly more often in the rounds this team lost.
 - **Top spots in the game plan:** the busiest 10 meter circles on the map that don't overlap. Each round counts once per spot. Each is named after the closest location name in the game.
 - **Heatmap:** each use spreads out as a soft dot, and colors compare every place with the busiest one. Point at the map to count what is within 500 units.
 - **Operator heatmap:** each player counts once per round in the same place. The spot list counts each round once per spot.

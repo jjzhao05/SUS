@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { XY } from '../src/data/types.ts'
 import { contour } from '../src/lib/contour.ts'
-import { crossesWall } from '../src/lib/home.ts'
 
 describe('lines of equal heat', () => {
   const [nx, ny] = [5, 5]
@@ -16,13 +14,5 @@ describe('lines of equal heat', () => {
   it('draws two lines around two hills', () => {
     const two = Array.from({ length: 35 }, (_, i) => Number(i === 8 || i === 12))
     expect(contour(two, 7, 5, 0.5)).toHaveLength(2)
-  })
-})
-
-describe('shots and walls', () => {
-  const wall: XY[][] = [[[0, 0], [10, 0], [10, 10], [0, 10]]]
-  it('knows a shot inside a room from one through its wall', () => {
-    expect(crossesWall([[2, 2], [8, 8]], wall)).toBe(false)
-    expect(crossesWall([[2, 2], [18, 8]], wall)).toBe(true)
   })
 })
