@@ -181,8 +181,7 @@ button {
   font-size: 15px;
   font-weight: 600;
   text-decoration: none;
-  line-height: 1.2;
-  text-align: center;
+  white-space: nowrap;
 }
 .step:hover {
   background: var(--raised);

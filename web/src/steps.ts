@@ -4,8 +4,8 @@ export interface Step {
 }
 
 export const STEPS: Step[] = [
-  { name: 'Utility and Operator', path: '/habits' },
-  { name: 'Sites they attack', path: '/sites' },
-  { name: 'Watch rounds', path: '/replay' },
-  { name: 'How to beat them', path: '/plan' },
+  { name: 'Habits', path: '/habits' },
+  { name: 'Sites', path: '/sites' },
+  { name: 'Replay', path: '/replay' },
+  { name: 'Game plan', path: '/plan' },
 ]

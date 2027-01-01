@@ -32,7 +32,7 @@ import { outOf } from '../lib/stats.ts'
 import { inRange, roundsPerStep, timeSteps, type TimeRange } from '../lib/times.ts'
 
 export function HabitsPage() {
-  return <ReportPage name="Utility and Operator">{(data) => <Report {...data} />}</ReportPage>
+  return <ReportPage name="Habits">{(data) => <Report {...data} />}</ReportPage>
 }
 
 const LISTED = 5
@@ -254,7 +254,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
 
   return (
     <ReportFrame
-      title="Utility and Operator"
+      title="Habits"
       team={habits.name}
       map={map}
       basis={`${matchesText(matches, sample.matches, Boolean(patch || comp))}, ${count(sample.rounds.length, 'round')}`}

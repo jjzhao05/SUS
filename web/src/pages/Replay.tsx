@@ -20,14 +20,14 @@ import { bigMoments, sceneAt, stopAt, type ReplayView } from '../lib/scene.ts'
 import { scores, scoreText } from '../lib/score.ts'
 
 export function ReplayPage() {
-  return <ReportPage name="Watch rounds">{(data) => <Rounds key={data.habits.team} {...data} />}</ReportPage>
+  return <ReportPage name="Replay">{(data) => <Rounds key={data.habits.team} {...data} />}</ReportPage>
 }
 
 const VIEWS: { value: ReplayView; label: string }[] = [
   { value: 'everyone', label: 'Everyone' },
   { value: 'defenders', label: 'What defenders knew' },
 ]
-const TITLE = 'Watch rounds'
+const TITLE = 'Replay'
 
 function Rounds(data: ReportData) {
   const { habits, map, maps } = data
