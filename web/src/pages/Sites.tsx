@@ -22,7 +22,7 @@ import { outOf } from '../lib/stats.ts'
 import { middleHalf, moment, rangeLabel, roundsPerStep, spanText, timeSteps, usualTime, type TimeRange } from '../lib/times.ts'
 
 export function SitesPage() {
-  return <ReportPage name="Sites">{(data) => <Sites key={data.habits.team + data.map} {...data} />}</ReportPage>
+  return <ReportPage name="Sites they attack">{(data) => <Sites key={data.habits.team + data.map} {...data} />}</ReportPage>
 }
 
 const STEPS = timeSteps(false)
@@ -87,7 +87,7 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
 
   return (
     <ReportFrame
-      title="Sites"
+      title="Sites they attack"
       team={habits.name}
       map={map}
       basis={`${matchesText(matches, sample.matches)}, ${count(sample.rounds.length, 'attack round')}`}

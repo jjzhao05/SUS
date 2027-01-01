@@ -26,7 +26,7 @@ import { outOf, percent } from '../lib/stats.ts'
 import { spanText } from '../lib/times.ts'
 
 export function PlanPage() {
-  return <ReportPage name="Game plan">{(data) => <Plan key={data.habits.team + data.map} {...data} />}</ReportPage>
+  return <ReportPage name="How to beat them">{(data) => <Plan key={data.habits.team + data.map} {...data} />}</ReportPage>
 }
 
 const SIDES: { value: Side; label: string }[] = [
@@ -83,7 +83,7 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
   return (
     <>
       <ReportFrame
-        title="Game plan"
+        title="How to beat them"
         team={habits.name}
         map={map}
         basis={basis}
