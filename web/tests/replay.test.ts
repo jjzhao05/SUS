@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Odds, Replay, Snapshot, XY } from '../src/data/types.ts'
-import { SIGN_LABEL, clock, earlyCall, endOf, evidence, findJumps, frameAt, killsOf, knownAt, reasonsBetween, reasonsNow, verdict, withEveryReason } from '../src/lib/replay.ts'
+import type { Odds, Replay, Snapshot } from '../src/data/types.ts'
+import { SIGN_LABEL, clock, endOf, evidence, findJumps, frameAt, killsOf, knownAt, reasonsBetween, reasonsNow, verdict, withEveryReason } from '../src/lib/replay.ts'
 import { pathsOf } from '../src/lib/motion.ts'
 import { round, use } from './fixtures.ts'
 
@@ -135,38 +135,12 @@ describe('the result', () => {
   })
 })
 
-describe('early calls', () => {
-  const info = { sites: { A: [0, 0] as XY, B: [9000, 0] as XY }, bounds: { min: { x: 0, y: 0 }, max: { x: 1, y: 1 } } }
-  const made = replay([])
-  const call = (a: number, x: number, health = 100) =>
-    earlyCall(moment(0, a, { xy: [[x, 0], [0, 0]], health: [health, 100] }), made, info)
-
-  it('needs high odds and attackers away from the site', () => {
-    expect(call(0.8, 5000)).toBe('A')
-    expect(call(0.78, 5000)).toBeNull()
-    expect(call(0.8, 1000)).toBeNull()
-    expect(call(0.8, 5000, 0)).toBeNull()
-  })
-})
-
 describe('what defenders knew', () => {
-  const r = round('1', 'alpha', 1, 'attack')
-  const casts = [
-    use(r, 'p1', 'omen', 'dark-cover', { t: 1, landing_estimate_xy: [500, 500] }),
-    use(r, 'p1', 'omen', 'paranoia', { t: 3, landing_estimate_xy: null }),
-  ]
   const made = replay([moment(0, 0.4), moment(4, 0.4, { last_seen: [[7, 8, 1.5]] }), moment(40, 0.4, { health: [0, 100], last_seen: [[7, 8, 3]] })])
 
   it('hides attackers until they trade damage', () => {
-    expect(knownAt(made, 2, casts).seen).toEqual([])
-    expect(knownAt(made, 5, casts).seen).toEqual([{ player: 0, xy: [7, 8], ago: 2.5 }])
-    expect(knownAt(made, 40, casts).seen).toEqual([])
-  })
-  it('places smokes only, for as long as they last', () => {
-    const { smokes, used } = knownAt(made, 4, casts)
-    expect(smokes).toEqual([{ ability: 'dark-cover', xy: [500, 500] }])
-    expect(used.map((u) => u.ability)).toEqual(['paranoia', 'dark-cover'])
-    expect(knownAt(made, 2, casts).used).toHaveLength(1)
-    expect(knownAt(made, 40, casts).smokes).toEqual([])
+    expect(knownAt(made, 2).seen).toEqual([])
+    expect(knownAt(made, 5).seen).toEqual([{ player: 0, xy: [7, 8], ago: 2.5 }])
+    expect(knownAt(made, 40).seen).toEqual([])
   })
 })

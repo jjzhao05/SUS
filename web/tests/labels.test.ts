@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { XY } from '../src/data/types.ts'
-import { overlap, placeLabels, rasterFloor, tagPositions, type Label } from '../src/lib/labels.ts'
+import { overlap, placeLetters, placeNames, rasterFloor, type Label } from '../src/lib/labels.ts'
 
-const style = { measure: (text: string) => text.length * 7, lineHeight: 13, padX: 4, padY: 2 }
 const area = { width: 600, height: 400 }
 /** An invented room with a solid block in the middle. */
 const room: XY[][] = [
@@ -18,34 +17,29 @@ describe('names on the map', () => {
     expect(floor.share({ x: 60, y: 60, width: 60, height: 60 })).toBeCloseTo(1)
     expect(floor.share({ x: 210, y: 160, width: 60, height: 60 })).toBe(0)
   })
-  it('leaves a name with room where it is', () => {
-    const [label] = placeLabels([{ name: 'Yard', x: 120, y: 200, style }], floor, area)
-    expect(Math.hypot(middle(label!)[0] - 120, middle(label!)[1] - 200)).toBeLessThan(8)
+  it('keeps letters clear of badges, and names clear of letters', () => {
+    const around = { taken: [], badges: [{ x: 120, y: 120, radius: 15 }], area, floor: floor.share }
+    const [letter] = placeLetters([{ name: 'A', x: 120, y: 120 }], 30, 90, around)
+    expect(Math.hypot(...middle(letter!).map((v) => v - 120))).toBeGreaterThan(20)
+    expect(floor.share(letter!)).toBe(1)
   })
-  it('moves names from outside or from a hole onto the floor', () => {
-    const labels = placeLabels([{ name: 'North', x: 300, y: 30, style }, { name: 'Center', x: 300, y: 170, style }], floor, area)
-    for (const label of labels) {
-      expect(floor.has(...middle(label!))).toBe(true)
-      expect(floor.share(label!)).toBeGreaterThan(0.95)
+  const style = { measure: (t: string) => t.length * 6, lineHeight: 11, padX: 3, padY: 1 }
+  const ground = { levels: [1, 2, 4], fixed: [], badgesAt: () => [], taken: [], area: { x: 0, y: 0, width: 400, height: 400 }, floor: () => 1 }
+  it('gives every name one place, and lets it in once there is room', () => {
+    const names = placeNames([{ name: 'Long name', x: 200, y: 200 }, { name: 'Other name', x: 202, y: 200 }, { name: 'Third name', x: 204, y: 200 }, { name: 'Fourth name', x: 206, y: 204 }], style, ground)
+    expect(names).toHaveLength(4)
+    const from = names.map((n) => n.from)
+    expect(from[0]).toBe(1)
+    for (const zoom of [1, 1.6, 2, 3, 4, 9]) {
+      const shown = names.filter((n) => zoom >= n.from).map((n) => ({ ...n, x: n.x * zoom - n.width / 2, y: n.y * zoom - n.height / 2 }))
+      shown.forEach((a, i) => shown.slice(i + 1).forEach((b) => expect(overlap(a, b)).toBe(0)))
     }
   })
-  it('separates names in the same place', () => {
-    const labels = placeLabels(['One', 'Two Rooms', 'Three', 'Four'].map((name) => ({ name, x: 105, y: 105, style })), floor, area)
-    expect(labels.every(Boolean)).toBe(true)
-    labels.forEach((a, i) => labels.slice(i + 1).forEach((b) => expect(overlap(a!, b!)).toBe(0)))
-  })
-  it('does not push a name through a wall into the next room', () => {
-    const rooms = rasterFloor([[[50, 50], [200, 50], [200, 350], [50, 350]], [[206, 50], [400, 50], [400, 350], [206, 350]]], 600, 400)
-    const labels = placeLabels(['One', 'Two', 'Three'].map((name) => ({ name, x: 190, y: 100, style })), rooms, area)
-    for (const label of labels) expect(middle(label!)[0]).toBeLessThan(200)
-  })
-  it('leaves a name out when there is no floor near it', () => {
-    expect(placeLabels([{ name: 'Nowhere', x: 100, y: 100, style }], rasterFloor([], 600, 400), area)).toEqual([null])
-  })
-  it('puts numbers on their circle, clear of names', () => {
-    const name = { x: 80, y: 130, width: 40, height: 30 }
-    const [tag] = tagPositions([{ x: 100, y: 100, reach: 50 }], [name], 24)
-    expect(Math.hypot(tag!.x - 100, tag!.y - 100)).toBeCloseTo(50)
-    expect(overlap({ x: tag!.x - 12, y: tag!.y - 12, width: 24, height: 24 }, name)).toBe(0)
+  it('keeps names clear of letters, buttons, and badges that come later', () => {
+    const at = [{ name: 'Yard', x: 200, y: 200 }]
+    expect(placeNames(at, style, { ...ground, fixed: [{ x: 200, y: 200, width: 30, height: 30 }] })[0]!.y).not.toBe(200)
+    expect(placeNames(at, style, { ...ground, taken: [{ x: 0, y: 0, width: 400, height: 400 }] })[0]!.from).toBe(2)
+    const [name] = placeNames(at, style, { ...ground, badgesAt: (zoom) => (zoom === 4 ? [{ x: 800, y: 800, radius: 15 }] : []) })
+    expect(Math.hypot(name!.x * 4 - 800, name!.y * 4 - 800)).toBeGreaterThan(15)
   })
 })

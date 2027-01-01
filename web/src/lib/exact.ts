@@ -1,0 +1,282 @@
+import type { AbilityUse, OperatorEntry, Round, XY } from '../data/types.ts'
+import { isAimed, kindOf } from './abilities.ts'
+import type { Mark } from './marks.ts'
+import type { Where } from './params.ts'
+import { describeSpot, distance } from './spots.ts'
+
+/** One use of an ability, or one recorded moment of a player with the Operator. Positions are in centimeters. */
+export interface Use {
+  round: string
+  player: string
+  agent: string
+  /** The ability, or the player for a weapon. Only uses of the same thing are ever grouped. */
+  what: string
+  ability: string | null
+  t: number
+  xy: XY
+  aim: XY | null
+  landing: XY | null
+}
+
+export const abilityUses = (uses: AbilityUse[]): Use[] =>
+  uses.map((u) => ({
+    round: u.round, player: u.player, agent: u.agent, what: u.ability, ability: u.ability, t: u.t,
+    xy: u.cast_xy, aim: u.aim, landing: u.landing_estimate_xy ?? null,
+  }))
+
+export const weaponUses = (entries: OperatorEntry[]): Use[] =>
+  entries.filter((e) => e.had_at_start).flatMap((e) =>
+    e.positions.map(([t, x, y]): Use => ({
+      round: e.round, player: e.player, agent: e.agent, what: e.player, ability: null, t, xy: [x, y], aim: null, landing: null,
+    })),
+  )
+
+/**
+ * spot: the same lineup. smoke: about the same landing estimate. area: several spots close together,
+ * for the zoomed-out map. circle: everything around a place on the heatmap.
+ */
+export interface Group {
+  kind: 'spot' | 'smoke' | 'area' | 'circle'
+  xy: XY
+  radius: number
+  place: string
+  what: string | null
+  uses: Use[]
+  rounds: number
+  /** The way they usually face, with length 1. Null when that says nothing. */
+  facing: XY | null
+  /** The spots inside an area. */
+  parts: Group[]
+}
+
+export const roundCount = (uses: Use[]) => new Set(uses.map((u) => u.round)).size
+
+/** Traps are put down next to the player, so only the Turret has a direction that means something. */
+export const hasDirection = (ability: string | null) =>
+  ability !== null && isAimed(ability) && (kindOf(ability) !== 'traps' || ability === 'turret')
+
+/** Smokes are placed from far away, so they belong to where they land when that is known. */
+export const landsAway = (use: Use) => use.landing !== null && use.ability !== null && kindOf(use.ability) === 'smokes'
+
+/** Where a use is drawn. */
+export const placeOf = (use: Use, where: Where): XY =>
+  use.landing && (where === 'landed' || (where === 'exact' && landsAway(use))) ? use.landing : use.xy
+
+/** For the heatmap: every use counts, and a player with a weapon counts once per round in the same place. */
+export const heatMarks = (uses: Use[], where: Where): Mark[] =>
+  uses.map((use, i) => ({ xy: placeOf(use, where), unit: use.ability ? String(i) : `${use.round}|${use.player}` }))
+
+const DEGREES = 180 / Math.PI
+/** How far apart two uses can be and still be the same lineup. Repeated lineups are within a few cm and about 1.5 degrees. */
+const SAME = { ability: 30, weapon: 100, turn: 2, height: 3 }
+
+/** Degrees between two directions on the map. */
+function turn(a: XY, b: XY): number {
+  const cos = (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b))
+  return Math.acos(Math.min(1, Math.max(-1, cos))) * DEGREES
+}
+
+const aimOf = (use: Use) => (hasDirection(use.ability) && use.aim && Math.hypot(...use.aim) > 0 ? use.aim : null)
+
+/** Degrees from level. The aim is a full direction seen from above, so the steeper it is, the shorter. It can't say up or down. */
+export const aimHeight = (aim: XY) => Math.acos(Math.min(1, Math.hypot(...aim))) * DEGREES
+
+/** A missing aim matches any. */
+function sameAim(a: Use, b: Use): boolean {
+  const [from, to] = [aimOf(a), aimOf(b)]
+  return !from || !to || (turn(from, to) <= SAME.turn && Math.abs(aimHeight(from) - aimHeight(to)) <= SAME.height)
+}
+
+const reachOf = (use: Use) => (use.ability ? SAME.ability : SAME.weapon)
+
+const average = (places: XY[]): XY => [
+  places.reduce((sum, [x]) => sum + x, 0) / places.length,
+  places.reduce((sum, [, y]) => sum + y, 0) / places.length,
+]
+
+function usualFacing(uses: Use[]): XY | null {
+  const [x, y] = average(uses.map(aimOf).filter((aim) => aim !== null))
+  const length = Math.hypot(x, y)
+  return length > 0 ? [x / length, y / length] : null
+}
+
+/** Uses of one thing from the same spot, aimed the same way. The busiest spot claims its uses first. */
+function lineups(uses: Use[], map: string): Group[] {
+  const reach = reachOf(uses[0]!)
+  const cell = ([x, y]: XY) => [Math.floor(x / reach), Math.floor(y / reach)] as const
+  const cells = Map.groupBy(uses, (u) => cell(u.xy).join())
+  const around = (use: Use) => {
+    const [cx, cy] = cell(use.xy)
+    const found: Use[] = []
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      for (let y = cy - 1; y <= cy + 1; y++) {
+        for (const other of cells.get(`${x},${y}`) ?? []) {
+          if (distance(use.xy, other.xy) <= reach && sameAim(use, other)) found.push(other)
+        }
+      }
+    }
+    return found
+  }
+  const taken = new Set<Use>()
+  return uses
+    .map((use) => ({ use, rounds: roundCount(around(use)) }))
+    .sort((a, b) => b.rounds - a.rounds)
+    .flatMap(({ use }): Group[] => {
+      if (taken.has(use)) return []
+      // The middle one goes first, so the others can be compared with it.
+      const mine = [use, ...around(use).filter((u) => u !== use && !taken.has(u))]
+      for (const u of mine) taken.add(u)
+      return [{
+        kind: 'spot', xy: use.xy, radius: reach, place: describeSpot(use.xy, map), what: use.what,
+        uses: mine, rounds: roundCount(mine), facing: usualFacing(mine), parts: [],
+      }]
+    })
+}
+
+/** Landing estimates are the middles of 10 m squares. This reaches the squares next to one, but not the diagonal ones. */
+const NEXT_SQUARE = 1100
+const SMOKE_RADIUS = 600
+
+/** Uses of one smoke that land on neighboring squares, or close to the same callout. */
+function smokes(uses: Use[], map: string, floor: (xy: XY) => XY): Group[] {
+  let squares = [...Map.groupBy(uses, (u) => u.landing!.join()).values()].sort((a, b) => roundCount(b) - roundCount(a))
+  const places = new Map<string, Use[]>()
+  while (squares.length > 0) {
+    const middle = squares[0]![0]!.landing!
+    const near = (square: Use[]) => distance(square[0]!.landing!, middle) <= NEXT_SQUARE
+    const place = describeSpot(middle, map)
+    places.set(place, [...(places.get(place) ?? []), ...squares.filter(near).flat()])
+    squares = squares.filter((square) => !near(square))
+  }
+  return [...places].map(([place, mine]): Group => ({
+    kind: 'smoke', xy: floor(average(mine.map((u) => u.landing!))), radius: SMOKE_RADIUS, place, what: mine[0]!.what,
+    uses: mine, rounds: roundCount(mine), facing: null, parts: [],
+  }))
+}
+
+const byRounds = (a: Group, b: Group) => b.rounds - a.rounds
+
+/** Every exact spot, most rounds first. */
+export function exactSpots(uses: Use[], map: string, floor: (xy: XY) => XY = (xy) => xy): Group[] {
+  const groups = [...Map.groupBy(uses, (u) => `${u.what}|${landsAway(u)}`).values()]
+  return groups.flatMap((mine) => (landsAway(mine[0]!) ? smokes(mine, map, floor) : lineups(mine, map))).sort(byRounds)
+}
+
+const AREA = 800
+
+/** For the zoomed-out map: spots for the same ability that are close together become one. */
+export function areas(spots: Group[], map: string, floor: (xy: XY) => XY = (xy) => xy): Group[] {
+  const taken = new Set<Group>()
+  return spots
+    .flatMap((spot): Group[] => {
+      if (spot.kind === 'smoke') return [spot]
+      if (taken.has(spot)) return []
+      const parts = spots.filter(
+        (s) => s.kind === 'spot' && s.what === spot.what && !taken.has(s) && distance(s.xy, spot.xy) <= (s.place === spot.place ? 2 * AREA : AREA),
+      )
+      for (const part of parts) taken.add(part)
+      if (parts.length === 1) return [spot]
+      const uses = parts.flatMap((p) => p.uses)
+      const middle = floor(average(uses.map((u) => u.xy)))
+      // On its busiest spot, so the badge stays there when the area splits up.
+      return [{ kind: 'area', xy: spot.xy, radius: AREA, place: describeSpot(middle, map), what: spot.what, uses, rounds: roundCount(uses), facing: null, parts }]
+    })
+    .sort(byRounds)
+}
+
+/** Everything within a distance of a place. */
+export function circle(uses: Use[], xy: XY, radius: number, where: Where, map: string): Group | null {
+  const mine = uses.filter((u) => distance(placeOf(u, where), xy) <= radius)
+  return mine.length === 0
+    ? null
+    : { kind: 'circle', xy, radius, place: describeSpot(xy, map), what: null, uses: mine, rounds: roundCount(mine), facing: null, parts: [] }
+}
+
+/** Whether a use is from this group, also when it was left out of it by the chosen time. */
+export function belongs(group: Group, use: Use, where: Where): boolean {
+  if (group.what !== null && use.what !== group.what) return false
+  switch (group.kind) {
+    case 'area':
+      return group.parts.some((part) => belongs(part, use, where))
+    case 'smoke':
+      return landsAway(use) && group.uses.some((u) => u.landing!.join() === use.landing!.join())
+    case 'spot':
+      return !landsAway(use) && distance(use.xy, group.xy) <= group.radius && sameAim(group.uses[0]!, use)
+    case 'circle':
+      return distance(placeOf(use, where), group.xy) <= group.radius
+  }
+}
+
+export interface Match {
+  /** The furthest anyone stood from the middle, in centimeters. */
+  standing: number
+  /** Degrees. Null when the ability has no direction, or it wasn't recorded. */
+  facing: number | null
+  height: number | null
+}
+
+/** How closely the uses of a spot match. */
+export function closeness({ xy, uses, facing }: Group): Match {
+  const aims = uses.map(aimOf).filter((aim) => aim !== null)
+  const middle = aimOf(uses[0]!) ?? facing
+  const heights = aims.map(aimHeight).sort((a, b) => a - b)
+  return {
+    standing: Math.max(...uses.map((u) => distance(u.xy, xy))),
+    facing: middle && aims.length > 0 ? Math.max(...aims.map((aim) => turn(aim, middle))) : null,
+    height: heights.length > 0 ? heights[heights.length >> 1]! : null,
+  }
+}
+
+/** Uses by what was used, most rounds first. */
+export const byWhat = (uses: Use[]): { what: string; uses: Use[]; rounds: number }[] =>
+  [...Map.groupBy(uses, (u) => u.what)]
+    .map(([what, mine]) => ({ what, uses: mine, rounds: roundCount(mine) }))
+    .sort((a, b) => b.rounds - a.rounds || b.uses.length - a.uses.length)
+
+/** Whether a place is on the floor: inside an odd number of wall lines. */
+export function onFloor(walls: XY[][], [x, y]: XY): boolean {
+  let inside = false
+  for (const ring of walls) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [[x1, y1], [x2, y2]] = [ring[i]!, ring[j]!]
+      if (y1 > y !== y2 > y && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) inside = !inside
+    }
+  }
+  return inside
+}
+
+/** Moves a place that falls in a wall to the closest floor, up to 10 m away. */
+export function toFloor(walls: XY[][], [x, y]: XY): XY {
+  const room = 90
+  for (let away = 0; away <= 1000; away += 50) {
+    for (let step = 0; step < (away ? 16 : 1); step++) {
+      const angle = (step * Math.PI) / 8
+      const [a, b] = [x + away * Math.cos(angle), y + away * Math.sin(angle)]
+      if (([[0, 0], [room, 0], [-room, 0], [0, room], [0, -room]] as XY[]).every(([i, j]) => onFloor(walls, [a + i, b + j]))) return [a, b]
+    }
+  }
+  return [x, y]
+}
+
+/** The rounds in which an agent was played, by one of these players when some are chosen. */
+export function roundsWith(agent: string | null, players: string[] | null, rounds: Round[], who: Map<string, Map<string, string>>): Round[] {
+  return rounds.filter((r) => {
+    const played = who.get(`${r.series}|${r.map}`)
+    // The list of agents is complete, and the one from uses misses an agent who did nothing.
+    if (!players && agent && r.agents) return r.agents.includes(agent)
+    return [...(played ?? [])].some(([player, mine]) => (!agent || mine === agent) && (!players || players.includes(player)))
+  })
+}
+
+/** Which agent each player had in each match on a map. */
+export function agentsPlayed(entries: { round: string; player: string; agent: string }[], rounds: Round[]): Map<string, Map<string, string>> {
+  const gameOf = new Map(rounds.map((r) => [r.round, `${r.series}|${r.map}`]))
+  const found = new Map<string, Map<string, string>>()
+  for (const { round, player, agent } of entries) {
+    const game = gameOf.get(round)
+    if (!game) continue
+    const known = found.get(game) ?? new Map<string, string>()
+    found.set(game, known.set(player, agent))
+  }
+  return found
+}

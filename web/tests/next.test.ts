@@ -28,7 +28,7 @@ describe('early signs', () => {
   it('finds an ability that goes with a site, counting each round once', () => {
     const [sign, ...rest] = signs([...five.map((i) => cast(i)), cast(0, { t: 12 })])
     expect(rest).toEqual([])
-    expect(sign).toMatchObject({ ability: 'paranoia', near: 'A', site: 'A', seen: { part: 5, whole: 5 }, usual: { part: 5, whole: 10 }, estimated: false })
+    expect(sign).toMatchObject({ ability: 'paranoia', near: 'A', site: 'A', seen: { part: 5, whole: 5 }, usual: { part: 5, whole: 10 } })
     expect(sign!.uses).toHaveLength(6)
   })
   it('can point to another site than the closest one', () => {
@@ -36,8 +36,7 @@ describe('early signs', () => {
   })
   it('groups smokes and walls by their estimated landing spot', () => {
     const [sign] = signs(five.map((i) => cast(i, { landing_estimate_xy: atB })))
-    expect(sign).toMatchObject({ near: 'B', estimated: true })
-    expect(sign!.uses[0]!.xy).toEqual(atB)
+    expect(sign).toMatchObject({ near: 'B' })
   })
   it('leaves out few rounds, late uses, setups, small differences and unclear ones', () => {
     expect(signs(five.slice(1).map((i) => cast(i)))).toEqual([])

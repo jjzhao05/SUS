@@ -1,5 +1,6 @@
-/** What the home page shows before anyone picks a team. */
-export const EXAMPLE = { team: 'Cloud9', map: 'haven' }
+/** What the home page always shows. If the team never played the map, it shows the one they play most. */
+export const EXAMPLE_TEAM = 'Cloud9'
+export const EXAMPLE_MAP = 'haven'
 
 /** Working name. To rename the app, change both of these and the <title> in index.html. */
 export const APP_NAME = 'S.U.S.'
@@ -13,6 +14,8 @@ export const HEAT_STEP = 60
 export const PLAYER_HEAT = { spread: 260, reach: 500 }
 /** The home page's heatmap is drawn larger and softer. */
 export const HOME_HEAT = { step: 120, spread: 360 }
+/** The part of a round that the home page plays while the players show, and the line behind each attacker. In seconds of the game. */
+export const HOME_ROUND = { seconds: 6.5, trail: 1 }
 /** Length of the line that shows which way a player faced. */
 export const FACING_LENGTH = 700
 /** Every map lies within this distance of the origin. A few recorded positions are far outside it, which is an error. */
@@ -36,17 +39,25 @@ export const UNUSUAL = { gap: 0.15, certainty: 4 }
 /** Other teams need this many rounds with an ability before it is compared. */
 export const LEAGUE_ROUNDS = 50
 
-/** On What's next: an early ability is a sign of a site with this many rounds, this share above usual, and this many standard errors from the other rounds. */
+/** On Sites: an early ability is a sign of a site with this many rounds, this share above usual, and this many standard errors from the other rounds. */
 export const SIGNS = { rounds: 5, gap: 0.15, certainty: 2 }
-/** What's next warns about numbers from fewer rounds than this. */
+/** Sites warns about numbers from fewer rounds than this. */
 export const FEW_ROUNDS = 15
 
 export const RECENT_LIMIT = 4
 
 export const JUMP = { size: 0.2, steps: 2, steady: 0.25 }
-export const EARLY_CALL = { odds: 0.8, near: 4000 }
-export const SMOKE_SECONDS = 20
+/** Smokes that are round clouds: how long they last, and how wide they are in game units. Close, but not exact for every game version. */
+export const SMOKES: Readonly<Record<string, { seconds: number; size: number }>> = {
+  'dark-cover': { seconds: 15, size: 820 },
+  'nebula-dissipate': { seconds: 15, size: 820 },
+  ruse: { seconds: 15, size: 820 },
+  cove: { seconds: 15, size: 820 },
+  cloudburst: { seconds: 3, size: 670 },
+}
+/** How long the icon of an ability stays above a player. */
+export const CAST_SECONDS = 2.5
 export const REASONS = { shown: 3, least: 0.02 }
 /** How long a kill stays on the replay map, in seconds. */
 export const KILL_SECONDS = 2.5
-export const SPEEDS = ['1', '2', '4'] as const
+export const SPEEDS = [1, 2, 4] as const

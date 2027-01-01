@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Snapshot, Track, XY } from '../src/data/types.ts'
+import { siteEntry } from '../src/lib/clip.ts'
 import { pathOf, pathsOf, placeAt } from '../src/lib/motion.ts'
 import { createRouter } from '../src/lib/route.ts'
 
@@ -91,5 +92,19 @@ describe('walls', () => {
     expect(placeAt(walk, 5).xy[1]).toBeGreaterThan(1900)
     expect(placeAt(walk, 10).xy).toEqual([3000, 500])
     expect(pathOf({ points: [[0, 1000, 500], [2, 3000, 500]], down: [] }, router).hops).toEqual([0])
+  })
+})
+
+describe('the short part of a round', () => {
+  const walk = track([[0, 9000, 0], [20, 9000, 0], [30, 3000, 0], [60, 500, 0]])
+  const entry = (path: ReturnType<typeof track>) => siteEntry([{ side: 'attack', path }], [0, 0], 60, 5)
+  it('has an attacker walking onto the site', () => {
+    const start = entry(walk)
+    expect(placeAt(walk, start).xy[0]).toBeGreaterThan(1500)
+    expect(placeAt(walk, start + 5).xy[0]).toBeLessThanOrEqual(1500)
+  })
+  it('avoids a teleport, also when it ends on the site', () => {
+    const start = entry(track([[0, 9000, 0], [10, 9000, 0], [11, 1000, 0], [30, 900, 0], [60, 100, 0]]))
+    expect(start > 11 || start + 5 <= 10).toBe(true)
   })
 })

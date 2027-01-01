@@ -1,347 +1,289 @@
-import { useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { Agent, AgentPicture } from '../components/Agent.tsx'
-import { HabitMap } from '../components/HabitMap.tsx'
-import { ErrorMessage, Loading, Message, Meter, usePageTitle } from '../components/ui.tsx'
-import { loadHabits, loadLeague } from '../data/source.ts'
-import type { Habits, MapInfo, MapShapesFile, SiteName } from '../data/types.ts'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
+import { Segments } from '../components/Choices.tsx'
+import { Lineup } from '../components/Lineup.tsx'
+import { PlanMap, type PlanMapHandle } from '../components/PlanMap.tsx'
+import { PlanPaper, SIDE_TITLE } from '../components/PlanPaper.tsx'
+import { MatchFilter, matchesText, ReportFrame, ReportPage, type ReportData } from '../components/Report.tsx'
+import { TipStrip } from '../components/TipStrip.tsx'
+import { Notice, ShareBar } from '../components/ui.tsx'
+import { FEW_ROUNDS } from '../config.ts'
+import { loadLeague, loadOdds } from '../data/source.ts'
+import type { Side } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
-import { KIND_LABEL, kindOf } from '../lib/abilities.ts'
-import { mapsPlayed, playerLabels, selectSample } from '../lib/filters.ts'
+import { KIND_LABEL } from '../lib/abilities.ts'
 import { backtest } from '../lib/backtest.ts'
-import { openLeague, type League } from '../lib/league.ts'
-import { castMarks } from '../lib/marks.ts'
-import { count, dateRange, readable, readableDate, SIDE_LABEL } from '../lib/names.ts'
+import { inRounds, playerLabels, selectSample } from '../lib/filters.ts'
+import { openLeague } from '../lib/league.ts'
+import { count, readable, readableDate } from '../lib/names.ts'
 import { useNotes } from '../lib/notes.ts'
-import { rate, roundsWon, type Share } from '../lib/outcomes.ts'
-import { matchChoices, parseParams, toSearch, type ReportParams } from '../lib/params.ts'
-import { lineup, sidePlan, type SidePlan } from '../lib/plan.ts'
+import { rate, roundsWon } from '../lib/outcomes.ts'
+import { toSearch, type ReportParams } from '../lib/params.ts'
+import { lineup, sidePlan, type Suggestion } from '../lib/plan.ts'
+import { arrivals } from '../lib/sites.ts'
 import { describeSpot } from '../lib/spots.ts'
 import { outOf, percent } from '../lib/stats.ts'
-import { loadMapFiles } from './Habits.tsx'
+import { spanText } from '../lib/times.ts'
 
 export function PlanPage() {
-  const [search] = useSearchParams()
-  const params = parseParams(search)
-  const habits = useResource(params.team, loadHabits)
-  const maps = useResource('maps', loadMapFiles)
-  usePageTitle(habits.status === 'ready' ? `Game plan for ${habits.data.name}` : 'Game plan')
-
-  const body = () => {
-    if (!params.team) {
-      return (
-        <Message title="No opponent picked" action={<Link className="button" to="/">Pick an opponent</Link>}>
-          Choose a team and a map first.
-        </Message>
-      )
-    }
-    if (habits.status === 'error') return <ErrorMessage error={habits.error} retry={habits.retry} what="team report" />
-    if (maps.status === 'error') return <ErrorMessage error={maps.error} retry={maps.retry} what="map list" />
-    if (habits.status !== 'ready' || maps.status !== 'ready') {
-      return (
-        <div className="card">
-          <Loading what="game plan" />
-        </div>
-      )
-    }
-    const played = mapsPlayed(habits.data)
-    const map = played.find((m) => m.map === params.map)?.map ?? played[0]?.map
-    const info = map && maps.data[0][map]
-    if (!map || !info) return <Message title="No map data">There are no site positions for this map.</Message>
-    return <Sheet key={`${params.team}|${map}`} habits={habits.data} map={map} info={info} shapes={maps.data[1]} params={params} />
-  }
-  return <div className="page plan">{body()}</div>
+  return <ReportPage name="Game plan">{(data) => <Plan key={data.habits.team + data.map} {...data} />}</ReportPage>
 }
 
-interface SheetProps {
-  habits: Habits
-  map: string
-  info: MapInfo
-  shapes: MapShapesFile | null
-  params: ReportParams
-}
+const SIDES: { value: Side; label: string }[] = [
+  { value: 'attack', label: 'Attack' },
+  { value: 'defense', label: 'Defend' },
+]
 
-function Sheet({ habits, map, info, shapes, params }: SheetProps) {
+function Plan({ habits, map, info, shapes, params }: ReportData) {
+  const [, setSearch] = useSearchParams()
   const { matches } = params
+  const side: Side = params.side === 'defense' ? 'defense' : 'attack'
+  const odds = useResource(habits.team, loadOdds)
   const leagueFile = useResource(map, loadLeague)
   const league = useMemo(
     () => (leagueFile.status === 'ready' && leagueFile.data ? openLeague(leagueFile.data, habits.team) : null),
     [leagueFile, habits],
   )
-  const { sample, defense, attack, players, check } = useMemo(() => {
+  const { sample, players, check } = useMemo(() => {
     const sample = selectSample(habits, map, matches, 'both')
-    const sites = Object.keys(info.sites) as SiteName[]
-    return {
-      sample,
-      defense: sidePlan(habits, sample.rounds, map, 'defense', sites, league),
-      attack: sidePlan(habits, sample.rounds, map, 'attack', sites, league),
-      players: lineup(habits, sample.rounds),
-      check: backtest(habits, sample.rounds),
-    }
-  }, [habits, map, matches, info, league])
+    return { sample, players: lineup(habits, sample.rounds), check: backtest(habits, sample.rounds) }
+  }, [habits, map, matches])
+  const plans = useMemo(() => {
+    const arrived = odds.status === 'ready' ? arrivals(inRounds(odds.data.rounds, sample.rounds)) : undefined
+    return SIDES.map((s) => sidePlan({ habits, rounds: sample.rounds, map, info, league, arrived }, s.value))
+  }, [habits, sample, map, info, league, odds])
+  const plan = plans.find((p) => p.side === side)!
+  const { rounds, sites, suggestions: tips, unusual } = plan
   const label = useMemo(() => playerLabels(habits), [habits])
   const [notes, setNotes] = useNotes(`${habits.team}|${map}`)
-  const link = (more: Partial<ReportParams>) => `/habits${toSearch({ ...matchChoices(params), map, ...more })}`
+  const [fits, setFits] = useState(true)
+
+  const [open, setOpen] = useState<number | null>(null)
+  const [pointed, setPointed] = useState<number | null>(null)
+  const [showNames, setShowNames] = useState(false)
+  const mapHandle = useRef<PlanMapHandle>(null)
+  function choose(tip: number | null) {
+    setOpen(tip)
+    setPointed(null)
+    if (tip === null) mapHandle.current?.home()
+    else mapHandle.current?.show(tips[tip]!)
+  }
+  function change(next: Partial<ReportParams>) {
+    choose(null)
+    setSearch(toSearch({ ...params, map, ...next }), { preventScrollReset: true })
+  }
+  // The tips can change while the files load or the link changes.
+  const chosen = open !== null && open < tips.length ? open : null
+
+  const won = roundsWon(rounds)
+  const held = check?.results.filter((r) => r.side === side) ?? []
+  const basis = `${matchesText(matches, sample.matches)}, ${count(sample.rounds.length, 'round')}`
+  const heat = (chosen === null ? tips : [tips[chosen]!]).filter((t) => t.marks)
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>
-            {habits.name} on {readable(map)}
-          </h1>
-          <p className="lead">
-            {count(sample.matches, 'match', 'matches')}, {count(sample.rounds.length, 'round')}
-            {sample.dates && `, ${dateRange(sample.dates.from, sample.dates.to)}`}
-          </p>
-        </div>
-        <div className="page-links">
-          <Link className="button button-light" to={link({})}>
-            Habits
-          </Link>
-          <button type="button" className="button" onClick={() => window.print()}>
-            Print
-          </button>
-        </div>
-      </div>
-      <div className="plan-sides">
-        {[defense, attack].map((plan) => (
-          <Side key={plan.side} plan={plan} name={habits.name} map={map} info={info} shapes={shapes} league={league} link={link} />
-        ))}
-      </div>
-      <div className="plan-foot">
-        <section className="card" aria-labelledby="players-title">
-          <h2 id="players-title" className="card-title">
-            Players and agents
-          </h2>
-          <table className="plain-table lineup">
-            <thead>
-              <tr>
-                <th scope="col">Player</th>
-                <th scope="col">Share of rounds, and how many</th>
-              </tr>
-            </thead>
-            <tbody>
-              {players.map((p) => (
-                <tr key={p.player}>
-                  <th scope="row">{label(p.player)}</th>
-                  <td>
-                    <span className="chips">
-                      {p.agents.map((a) => (
-                        <span key={a.agent} className="chip">
-                          <Agent agent={a.agent} /> <strong>{percent(a.rounds, p.rounds)}</strong> <span className="muted">{a.rounds}</span>
-                        </span>
-                      ))}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <div className="side">
-          {check && (
-            <section className="card check-card" aria-labelledby="check-title">
-              <h2 id="check-title" className="card-title">
-                Did it hold in their last match?
+      <ReportFrame
+        title="What should we do?"
+        team={habits.name}
+        map={map}
+        basis={basis}
+        filters={
+          <>
+            <Segments label="When they" value={side} choices={SIDES} onChange={(s) => change({ side: s })} />
+            <MatchFilter value={matches} onChange={(m) => change({ matches: m })} />
+            <div>
+              <h2>
+                <label htmlFor="notes">Our notes</label>
               </h2>
-              <p className="muted">
-                Top spots from earlier matches, checked against {check.match.opponent_name} on {readableDate(check.match.date)}
-              </p>
-              <div className="scroll">
-                <table className="plain-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Habit</th>
-                      <th scope="col">Spot</th>
-                      <th scope="col">Earlier</th>
-                      <th scope="col">Last match (line: earlier)</th>
-                      {league && <th scope="col">Others</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {check.results.map(({ side, kind, spot, before, latest }) => {
-                      const others = league?.abilityAt({ side, kind, ability: null, when: 'all' }, spot)
-                      return (
-                        <tr key={side + kind}>
-                          <th scope="row">
-                            {SIDE_LABEL[side]} {KIND_LABEL[kind].toLowerCase()}
-                          </th>
-                          <td>{describeSpot(spot.xy, map)}</td>
-                          <td>{percent(before.part, before.whole)}</td>
-                          <td>
-                            <Numbers share={latest} compare={rate(before)} />
-                          </td>
-                          {others && <td>{percent(others.part, others.whole)}</td>}
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
+              <textarea id="notes" rows={7} placeholder="Anything the team should remember" value={notes} onChange={(e) => setNotes(e.target.value)} />
+              {!fits && <Notice>These notes are too long for one page, so the end won't print.</Notice>}
+            </div>
+          </>
+        }
+        middle={
+          <>
+            <PlanMap
+              ref={mapHandle}
+              {...{ map, info, shapes, tips, pointed }}
+              open={chosen}
+              names={showNames}
+              onNames={setShowNames}
+              onPoint={setPointed}
+              onOpen={choose}
+              description={`Map of ${readable(map)} with our numbered tips. Use the arrow keys, plus and minus to move and zoom.`}
+            />
+            <TipStrip
+              tips={tips}
+              open={chosen}
+              pointed={pointed}
+              onPoint={setPointed}
+              onOpen={(i) => choose(i === chosen ? null : i)}
+              legend={
+                heat.length > 0 && (
+                  <>
+                    {heat.some((t) => t.estimated) && <span>Smoke spots are estimated</span>}
+                    <span className="key-heat">
+                      Rarely <i className="key-ramp" /> Most often
+                    </span>
+                  </>
+                )
+              }
+            />
+          </>
+        }
+        details={
+          <>
+            <div>
+              <div className="plan-head">
+                <div>
+                  <p className="muted">{SIDE_TITLE[side]}</p>
+                  <h2 className="panel-answer">Our plan</h2>
+                </div>
+                <button type="button" className="button print-button" onClick={() => window.print()}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z" />
+                  </svg>
+                  Print
+                </button>
               </div>
-            </section>
-          )}
-          <section className="card" aria-labelledby="notes-title">
-            <h2 id="notes-title" className="card-title">
-              Our notes
-            </h2>
-            <textarea aria-labelledby="notes-title" rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} />
-            <p className="notes-print">{notes}</p>
-          </section>
-        </div>
-      </div>
+              {rounds.length > 0 && rounds.length < FEW_ROUNDS && <Notice>Only {count(rounds.length, 'round')}, so this can easily change.</Notice>}
+              {tips.length === 0 ? (
+                <p className="plan-none muted">{rounds.length === 0 ? 'They have no rounds on this side in these matches.' : 'Not enough rounds for a clear tip.'}</p>
+              ) : (
+                <ol className="tips">
+                  {tips.map((tip, i) => (
+                    <li key={tip.text}>
+                      <TipRow tip={tip} number={i + 1} pressed={i === chosen} pointed={i === pointed} onPoint={(on) => setPointed(on ? i : null)} onClick={() => choose(i === chosen ? null : i)} />
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {chosen !== null && (
+                <button type="button" className="text-button" onClick={() => choose(null)}>
+                  Show all tips on the map
+                </button>
+              )}
+              {odds.status === 'error' && (
+                <p className="muted">
+                  We couldn't load when they reach a site.{' '}
+                  <button type="button" className="text-button" onClick={odds.retry}>
+                    Try again
+                  </button>
+                </p>
+              )}
+            </div>
+            <div className="sections">
+              <Section title="Win rate by site">
+                <p className="muted">
+                  They won {outOf(won.part, won.whole)} rounds on this side.{league && ' The white line is how often other teams win there.'}
+                </p>
+                <ul className="bars">
+                  {sites.filter((s) => s.won.whole > 0).map(({ site, won }) => {
+                    const others = league?.sites(side, site).won
+                    return (
+                      <ShareBar
+                        key={site}
+                        label={site}
+                        share={won}
+                        top
+                        compare={others && others.whole > 0 ? rate(others) : null}
+                        note={`Won ${outOf(won.part, won.whole)} rounds${others && others.whole > 0 ? `, other teams ${percent(others.part, others.whole)}` : ''}`}
+                      />
+                    )
+                  })}
+                </ul>
+              </Section>
+              <Section title="Players and agents">
+                <Lineup players={players} label={label} />
+              </Section>
+              <Section title="Did it hold in their last match?">
+                {check && held.length > 0 ? (
+                  <>
+                    <p className="muted">
+                      Top spots from earlier matches, checked against {check.match.opponent_name} on {readableDate(check.match.date)}. The white line is how often before.
+                    </p>
+                    <ul className="bars">
+                      {held.map(({ kind, spot, before, latest }) => {
+                        const others = league?.abilityAt({ side, kinds: [kind], ability: null, when: 'all' }, spot)
+                        return (
+                          <ShareBar
+                            key={kind}
+                            label={`${KIND_LABEL[kind]}, ${describeSpot(spot.xy, map)}`}
+                            share={latest}
+                            top
+                            compare={rate(before)}
+                            note={`${outOf(latest.part, latest.whole)} rounds, ${percent(before.part, before.whole)} before${others && others.whole > 0 ? `, other teams ${percent(others.part, others.whole)}` : ''}`}
+                          />
+                        )
+                      })}
+                    </ul>
+                  </>
+                ) : (
+                  <p className="muted">Not enough rounds on this side to check.</p>
+                )}
+              </Section>
+              <Section title="What sets them apart">
+                {unusual.length > 0 ? (
+                  <>
+                    <p className="muted">How often they use an ability from this spot. The white line is how often other teams do.</p>
+                    <ul className="bars">
+                      {unusual.map(({ ability, place, mine, others }) => (
+                        <ShareBar
+                          key={ability}
+                          label={`${readable(ability)}, ${place}`}
+                          share={mine}
+                          top
+                          compare={rate(others)}
+                          note={`${outOf(mine.part, mine.whole)} rounds, other teams ${percent(others.part, others.whole)}`}
+                        />
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className="muted">{league ? 'Nothing here is clearly different from other teams.' : 'There is no data from other teams on this map.'}</p>
+                )}
+              </Section>
+            </div>
+          </>
+        }
+      />
+      <PlanPaper {...{ map, info, shapes, basis, plans, players, label, notes }} team={habits.name} onFit={setFits} />
     </>
   )
 }
 
-/** A bar, a percentage and the count behind it. */
-function Numbers({ share, compare }: { share: Share; compare?: number | null }) {
+interface TipRowProps {
+  tip: Suggestion
+  number: number
+  pressed: boolean
+  pointed: boolean
+  onPoint: (on: boolean) => void
+  onClick: () => void
+}
+
+function TipRow({ tip: { text, when, evidence, at }, number, pressed, pointed, onPoint, onClick }: TipRowProps) {
+  const content = (
+    <>
+      <span className="tip-number">{number}</span>
+      <span>
+        <b>{text}</b>
+        {when !== undefined && <strong>{spanText(when)}</strong>}
+        <small>{evidence}</small>
+      </span>
+    </>
+  )
+  // Without a place on the map there is nothing to open.
+  if (!at) return <div>{content}</div>
   return (
-    <span className="numbers">
-      <Meter share={rate(share)} compare={compare} />
-      <strong>{percent(share.part, share.whole)}</strong>
-      <span className="muted">{outOf(share.part, share.whole)}</span>
-    </span>
+    <button type="button" aria-pressed={pressed} data-pointed={pointed || undefined} onPointerEnter={() => onPoint(true)} onPointerLeave={() => onPoint(false)} onClick={onClick}>
+      {content}
+    </button>
   )
 }
 
-interface SideProps extends Omit<SheetProps, 'habits' | 'params'> {
-  plan: SidePlan
-  name: string
-  league: League | null
-  link: (more: Partial<ReportParams>) => string
-}
-
-const NOTHING: never[] = []
-const SIDE_TITLE = { attack: 'When they attack', defense: 'When they defend' }
-
-function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
-  const { side, rounds, sites, suggestions, unusual, kinds, shown } = plan
-  const won = roundsWon(rounds)
-  const id = `plan-${side}`
-  const marks = useMemo(() => castMarks(shown?.uses ?? []), [shown])
-  if (rounds.length === 0) {
-    return <Message title={SIDE_TITLE[side]}>No rounds on this side.</Message>
-  }
-  return (
-    <section className="card plan-side" aria-labelledby={id}>
-      <div className="plan-title">
-        <h2 id={id} className="card-title">
-          {SIDE_TITLE[side]}
-        </h2>
-        <p>
-          Won <strong>{percent(won.part, won.whole)}</strong> <span className="muted">{outOf(won.part, won.whole)}</span>
-        </p>
-      </div>
-      {suggestions.length > 0 && (
-        <ol className="tips">
-          {suggestions.map((s, i) => (
-            <li key={s.text}>
-              {s.agent ? <AgentPicture agent={s.agent} size={32} /> : <span className="tip-number">{i + 1}</span>}
-              <b>{s.text}</b>
-              <span>{s.evidence}</span>
-              {s.link && <Link to={link(s.link)}>See the map</Link>}
-            </li>
-          ))}
-        </ol>
-      )}
-      {unusual.length > 0 && (
-        <div>
-          <h3>What sets them apart</h3>
-          <table className="plain-table">
-            <thead>
-              <tr>
-                <th scope="col">Ability</th>
-                <th scope="col">Them (line: others)</th>
-                <th scope="col">Others</th>
-              </tr>
-            </thead>
-            <tbody>
-              {unusual.map((u) => (
-                <tr key={u.ability}>
-                  <th scope="row">
-                    <AgentPicture agent={u.agent} size={28} />
-                    <Link to={link({ side, kind: kindOf(u.ability), ability: u.ability, spot: 1 })}>{readable(u.ability)}</Link>{' '}
-                    <span className="muted">{u.place}</span>
-                  </th>
-                  <td>
-                    <Numbers share={u.mine} compare={rate(u.others)} />
-                  </td>
-                  <td>{percent(u.others.part, u.others.whole)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {shown && (
-        <>
-          <h3>{KIND_LABEL[shown.kind]}</h3>
-          <HabitMap
-            map={map}
-            info={info}
-            shapes={shapes}
-            marks={marks}
-            spots={shown.spots}
-            hits={NOTHING}
-            facing={NOTHING}
-            unit={(n) => count(n, 'use')}
-            description={`Map of where ${name} use ${KIND_LABEL[shown.kind].toLowerCase()} on ${side}.`}
-          />
-        </>
-      )}
-      <table className="plain-table">
-        <thead>
-          <tr>
-            <th scope="col">Site</th>
-            <th scope="col">Attacked</th>
-            <th scope="col">They won</th>
-            {league && <th scope="col">Others won</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {sites.map(({ site, attacked, won }) => (
-            <tr key={site}>
-              <th scope="row">{site}</th>
-              <td>
-                <Numbers share={attacked} />
-              </td>
-              <td>
-                <Numbers share={won} />
-              </td>
-              {league && <td>{((o) => percent(o.part, o.whole))(league.sites(side, site).won)}</td>}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <table className="plain-table">
-        <thead>
-          <tr>
-            <th scope="col">Type</th>
-            <th scope="col">Top spot</th>
-            <th scope="col">Rounds</th>
-          </tr>
-        </thead>
-        <tbody>
-          {kinds.map((k) => (
-            <tr key={k.kind}>
-              <th scope="row">
-                <Link to={link({ side, kind: k.kind, spot: 1 })}>{KIND_LABEL[k.kind]}</Link>
-              </th>
-              <td>
-                {k.place}{' '}
-                <span className="muted with-picture">
-                  <AgentPicture agent={k.agent} size={20} />
-                  {readable(k.ability)}
-                </span>
-              </td>
-              <td>
-                {k.rounds} of {k.whole}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
+const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+  <details>
+    <summary>{title}</summary>
+    <div>{children}</div>
+  </details>
+)

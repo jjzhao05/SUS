@@ -1,21 +1,21 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { chooseOpponent } from '../components/Header.tsx'
 import { HomeMap } from '../components/HomeMap.tsx'
 import { Picker } from '../components/Picker.tsx'
 import { ErrorMessage, Loading, Notice, usePageTitle } from '../components/ui.tsx'
-import { EXAMPLE, FEW_ROUNDS } from '../config.ts'
+import { EXAMPLE_MAP, EXAMPLE_TEAM, FEW_ROUNDS } from '../config.ts'
 import { loadHabits, loadReplay, loadReplayList, loadTeams } from '../data/source.ts'
 import type { Replay, Team } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
-import { mapsPlayed } from '../lib/filters.ts'
+import { mapsPlayed, selectSample } from '../lib/filters.ts'
 import { homeView, type HomeView, type PinType } from '../lib/home.ts'
-import { count, readable, readableDate, SIDE_LABEL, sidePhrase } from '../lib/names.ts'
-import { matchChoices, parseParams, toSearch, type MatchWindow, type ReportParams, type SideFilter } from '../lib/params.ts'
+import { count, readable, readableDate, SIDE_LABEL } from '../lib/names.ts'
+import { DEFAULTS, matchChoices, parseParams, toSearch, type MatchWindow, type ReportParams, type SideFilter } from '../lib/params.ts'
 import { clearRecent, paramsOf, readRecent } from '../lib/recent.ts'
 import { percent } from '../lib/stats.ts'
 import { STEPS } from '../steps.ts'
-import { loadMapFiles } from './Habits.tsx'
+import { loadMapFiles } from '../components/Report.tsx'
 
 const MATCH_ITEMS = [
   { value: '5', name: 'Last 5 on this map' },
@@ -30,39 +30,52 @@ export function OpponentPage() {
   const [search, setSearch] = useSearchParams()
   const params = matchChoices(parseParams(search))
   const teams = useResource('teams', loadTeams)
+  const { state } = useLocation()
+  // "Change opponent" on the other pages opens the picker, once it is there and the page has settled.
+  const choose = teams.status === 'ready' && state?.choose === true
+  useEffect(() => {
+    if (!choose) return
+    const wait = requestAnimationFrame(chooseOpponent)
+    return () => cancelAnimationFrame(wait)
+  }, [choose])
   const list = teams.status === 'ready' ? teams.data : NO_TEAMS
   const team = list.find((t) => t.team === params.team) ?? null
-  /** Before anyone picks a team, the map shows an example with real matches. */
-  const shown = team ?? list.find((t) => t.name === EXAMPLE.team) ?? null
-  const habits = useResource(shown?.team ?? null, loadHabits)
-  const files = useResource('maps', loadMapFiles)
-  const replays = useResource('rounds', loadReplayList)
-
-  const data = habits.status === 'ready' ? habits.data : null
+  const habits = useResource(team?.team ?? null, loadHabits)
+  const data = team && habits.status === 'ready' ? habits.data : null
   const maps = useMemo(() => (data ? mapsPlayed(data) : []), [data])
   // A map from the link, if this team has played it. Otherwise the one they play most.
-  const wantedMap = params.map ?? (team ? null : EXAMPLE.map)
-  const map = maps.find((m) => m.map === wantedMap)?.map ?? maps[0]?.map ?? null
+  const map = maps.find((m) => m.map === params.map)?.map ?? maps[0]?.map ?? null
   const { matches, side } = params
-
-  const [info, shape, targets] = useMemo(
-    () =>
-      files.status === 'ready' && map
-        ? [files.data[0][map] ?? null, files.data[1]?.maps[map] ?? null, files.data[2]]
-        : [null, null, null],
-    [files, map],
-  )
-  const view = useMemo(
-    () => (data && map && info ? homeView(data, map, { matches, side }, info, shape, targets) : null),
-    [data, map, info, shape, targets, matches, side],
-  )
-  const roundId = (replays.status === 'ready' && shown && replays.data[shown.team]?.find((r) => r.map === map)?.round) || null
-  const round = useResource(roundId, loadReplay)
-  const replay = round.status === 'ready' ? round.data : null
+  const sample = useMemo(() => (data && map ? selectSample(data, map, matches, side) : null), [data, map, matches, side])
 
   const change = (next: Partial<ReportParams>) => setSearch(toSearch({ ...params, ...next }), { replace: true, preventScrollReset: true })
-  const report: ReportParams = { ...params, team: shown?.team ?? null, map }
-  const where = shown && map ? `${shown.name} on ${readable(map)}` : null
+
+  // The map behind the form always shows the same example, so nobody takes this page for the report.
+  const example = list.find((t) => t.name === EXAMPLE_TEAM) ?? null
+  const exampleHabits = useResource(example?.team ?? null, loadHabits)
+  const files = useResource('maps', loadMapFiles)
+  const replays = useResource('rounds', loadReplayList)
+  const shownData = exampleHabits.status === 'ready' ? exampleHabits.data : null
+  const shownMap = useMemo(() => {
+    const played = shownData ? mapsPlayed(shownData) : []
+    return (played.find((m) => m.map === EXAMPLE_MAP) ?? played[0])?.map ?? null
+  }, [shownData])
+  const [info, shape] = useMemo(
+    () =>
+      files.status === 'ready' && shownMap
+        ? [files.data[0][shownMap] ?? null, files.data[1]?.maps[shownMap] ?? null]
+        : [null, null],
+    [files, shownMap],
+  )
+  const view = useMemo(
+    () => (shownData && shownMap && info ? homeView(shownData, shownMap, DEFAULTS, info, shape) : null),
+    [shownData, shownMap, info, shape],
+  )
+  const roundId = (replays.status === 'ready' && example && replays.data[example.team]?.find((r) => r.map === shownMap)?.round) || null
+  const round = useResource(roundId, loadReplay)
+  const replay = round.status === 'ready' ? round.data : null
+  const where = example && shownMap ? `${example.name} on ${readable(shownMap)}` : null
+  const failed = habits.status === 'error' ? { ...habits, what: `${team?.name} report` } : exampleHabits.status === 'error' ? { ...exampleHabits, what: 'example' } : null
 
   const teamItems = useMemo(
     () =>
@@ -87,23 +100,21 @@ export function OpponentPage() {
         view={view}
         replay={replay}
         description={where ? `Map of ${where}, with where they use abilities and the Operator.` : 'Map'}
-        tip={(type) => pinTip(type, view!, report)}
+        caption={
+          where && view ? (
+            <>
+              <b>{where}</b>, {count(view.sample.matches, 'match', 'matches')}, {count(view.sample.rounds.length, 'round')}
+            </>
+          ) : (
+            exampleHabits.status === 'loading' && 'Loading the example'
+          )
+        }
+        tip={(type) => pinTip(type, view!, { ...DEFAULTS, team: example!.team, map: shownMap })}
       >
         <section className="home-hero">
           <div>
             <h1>Scout any VALORANT team before you play them</h1>
             <p className="home-lead">{STEPS[0]!.detail}</p>
-            <p className="home-shown" role="status">
-              {where && view ? (
-                <>
-                  {!team && 'Example: '}
-                  <b>{where}</b>
-                  {side !== 'both' && ` ${sidePhrase(side)}`}, {count(view.sample.matches, 'match', 'matches')}, {count(view.sample.rounds.length, 'round')}
-                </>
-              ) : (
-                habits.status === 'loading' && `Loading ${shown?.name}`
-              )}
-            </p>
           </div>
           {teams.status === 'ready' ? (
             <form className="dock" aria-label="Next match" onSubmit={(e) => e.preventDefault()}>
@@ -115,12 +126,12 @@ export function OpponentPage() {
                   placeholder="Choose a team"
                   value={team?.team ?? null}
                   items={teamItems}
-                  onChange={(id) => change({ team: id, map })}
+                  onChange={(id) => change({ team: id })}
                 />
                 <Picker
                   label="Map"
                   pins="map"
-                  placeholder={habits.status === 'loading' ? 'Loading maps' : 'No maps'}
+                  placeholder={!team ? 'Choose a team first' : habits.status === 'loading' ? 'Loading maps' : 'No maps'}
                   disabled={!map}
                   value={map}
                   items={mapItems}
@@ -128,8 +139,8 @@ export function OpponentPage() {
                 />
                 <Picker label="Matches" value={matches} items={MATCH_ITEMS} onChange={(m) => change({ matches: m as MatchWindow })} />
                 <Picker label="Their side" value={side} items={SIDE_ITEMS} onChange={(s) => change({ side: s as SideFilter })} />
-                {team && map && view && view.sample.rounds.length > 0 ? (
-                  <Link className="button" to={`/habits${toSearch(report)}`}>
+                {sample && sample.rounds.length > 0 ? (
+                  <Link className="button" to={`/habits${toSearch({ ...params, map })}`}>
                     Get scouting report
                   </Link>
                 ) : (
@@ -138,11 +149,11 @@ export function OpponentPage() {
                   </button>
                 )}
               </div>
-              {habits.status === 'error' && <ErrorMessage error={habits.error} retry={habits.retry} what={`${shown?.name} report`} />}
+              {failed && <ErrorMessage error={failed.error} retry={failed.retry} what={failed.what} />}
               {files.status === 'error' && <ErrorMessage error={files.error} retry={files.retry} what="map list" />}
-              {team && map && view && view.sample.available < Number(matches) && (
+              {map && sample && sample.available < Number(matches) && (
                 <Notice>
-                  Only {count(view.sample.available, 'match', 'matches')} on {readable(map)} {view.sample.available === 1 ? 'is' : 'are'} available, not {matches}.
+                  Only {count(sample.available, 'match', 'matches')} on {readable(map)} {sample.available === 1 ? 'is' : 'are'} available, not {matches}.
                 </Notice>
               )}
               <div className="dock-foot">
@@ -167,7 +178,7 @@ export function OpponentPage() {
           <Panel step={past}>
             {replay ? <RoundKey replay={replay} /> : replays.status === 'ready' && !roundId && where && <p className="home-note">There is no replay of {where} yet.</p>}
           </Panel>
-          <Panel step={plan} paper>
+          <Panel step={plan}>
             {view &&
               (view.plan.length > 0 ? (
                 <ol>
@@ -198,11 +209,11 @@ export function OpponentPage() {
 
 type Step = (typeof STEPS)[number]
 
-function Panel({ step, paper, children }: { step: Step; paper?: boolean; children: ReactNode }) {
+function Panel({ step, children }: { step: Step; children: ReactNode }) {
   return (
     <section className="home-stop" data-stop>
       <div className="home-hold">
-        <div className="home-panel" data-paper={paper}>
+        <div className="home-panel">
           <h2>{step.question}</h2>
           <p>{step.detail}</p>
           {children}
@@ -243,26 +254,26 @@ function RoundKey({ replay }: { replay: Replay }) {
 }
 
 function pinTip(type: PinType, { pins }: HomeView, report: ReportParams) {
-  const { place, times } = pins.find((p) => p.type === type)!
+  const { place, rounds, icon } = pins.find((p) => p.type === type)!
   const to = (choice: Partial<ReportParams>) => `/habits${toSearch({ ...report, ...choice })}`
   switch (type) {
     case 'smoke':
       return {
-        title: `Smokes from ${place}`,
-        text: `They used ${count(times, 'smoke')} while standing here.`,
-        link: <Link to={to({ kind: 'smokes' })}>See all smokes</Link>,
+        title: `${readable(icon)} at ${place}`,
+        text: `They smoked here in ${count(rounds, 'round')}. Where a smoke landed is estimated.`,
+        link: <Link to={to({ kinds: ['smokes'] })}>See all smokes</Link>,
       }
     case 'trap':
       return {
-        title: `Traps at ${place}`,
-        text: `They placed ${count(times, 'trap')} while standing here.`,
-        link: <Link to={to({ kind: 'traps' })}>See all traps</Link>,
+        title: `${readable(icon)} at ${place}`,
+        text: `They placed it from here in ${count(rounds, 'round')}.`,
+        link: <Link to={to({ kinds: ['traps'] })}>See all traps</Link>,
       }
     case 'operator':
       return {
         title: `Operator at ${place}`,
-        text: `They got ${count(times, 'kill')} with it from here.`,
-        link: <Link to={to({ view: 'operator', hits: true })}>See Operator spots</Link>,
+        text: `They held it here in ${count(rounds, 'round')}.`,
+        link: <Link to={to({ view: 'operator' })}>See Operator spots</Link>,
       }
   }
 }

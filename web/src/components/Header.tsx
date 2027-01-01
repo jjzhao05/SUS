@@ -3,11 +3,14 @@ import { APP_NAME } from '../config.ts'
 import { matchChoices, parseParams, toSearch } from '../lib/params.ts'
 import { STEPS } from '../steps.ts'
 
-/** Goes to the form on the home page and puts the cursor in its first field. */
+/** Goes to the form on the home page and opens its list of opponents. */
 export function chooseOpponent() {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' })
-  document.querySelector<HTMLInputElement>('.dock input')?.focus({ preventScroll: true })
+  const field = document.querySelector<HTMLInputElement>('.dock input')
+  field?.focus({ preventScroll: true })
+  // The list opens on a click, not on focus, so that the Tab key can pass it.
+  field?.click()
 }
 
 export function Header() {
@@ -33,7 +36,7 @@ export function Header() {
       </Link>
       <nav aria-label="Report steps">
         <ol className="steps">
-          {STEPS.map(({ name, path }) => (
+          {STEPS.filter(({ path }) => path !== '/').map(({ name, path }) => (
             <li key={name}>
               <Link
                 className="step"
@@ -47,6 +50,9 @@ export function Header() {
           ))}
         </ol>
       </nav>
+      <Link className="text-button change-opponent" to={{ pathname: '/', search: keep }} state={{ choose: true }}>
+        Change opponent
+      </Link>
     </header>
   )
 }

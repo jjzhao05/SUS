@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { HOME_HEAT } from '../config.ts'
+import { HOME_HEAT, HOME_ROUND } from '../config.ts'
 import type { MapInfo, MapShape, Replay, XY } from '../data/types.ts'
+import { siteEntry } from '../lib/clip.ts'
 import { contour } from '../lib/contour.ts'
 import { createProjection, drawnArea } from '../lib/coords.ts'
 import { heatColor, heatField } from '../lib/heat.ts'
 import type { HomeView, PinType, Site } from '../lib/home.ts'
 import { pathsOf, placeAt } from '../lib/motion.ts'
+import { badgeShown, pickBadges } from '../lib/badges.ts'
 import { percent } from '../lib/stats.ts'
-import { endOf } from '../lib/replay.ts'
 import { createRouter } from '../lib/route.ts'
+import { stopAt } from '../lib/scene.ts'
 import { AbilityIcon } from './AbilityIcon.tsx'
 import { agentUrl } from './Agent.tsx'
-import { heatRamp } from './HabitMap.tsx'
+import { Badge } from './Badge.tsx'
+import { heatRamp } from './mapParts.tsx'
 
 interface Props {
   info: MapInfo | null
@@ -20,6 +23,8 @@ interface Props {
   view: HomeView | null
   replay: Replay | null
   description: string
+  /** Says what the map shows. It stands right below the map at the top of the page. */
+  caption: ReactNode
   /** What opens under each label on the map. */
   tip: (type: PinType) => { title: string; text: string; link: ReactNode }
   /** The hero and the panels. Each panel sits in an element with `data-stop`. */
@@ -49,22 +54,36 @@ const NARROW = 820
 const BANDS = Array.from({ length: 26 }, (_, i) => 0.08 + i * 0.035)
 /** A site without a recorded plant zone gets a square this far in each direction. */
 const ZONE = 700
-const TRAIL_STEP = 0.5
-/** Farther than anyone runs in one step, in game units. */
-const TRAIL_JUMP = 600
+const TRAIL_STEP = 0.1
+/** Farther than anyone moves in one step, in game units. */
+const TRAIL_JUMP = 150
 /** Above 1, so only the busy places stand out from this far away. Habits shows the quiet ones too. */
 const HEAT_CURVE = 1.4
 /** The height of the header that lies over the map. */
 const HEADER = 56
+/** The height of the line below the map. */
+const CAPTION = 28
 /** Free space around the map, next to the text and the edges. */
 const ROOM = { wide: 32, narrow: 12 }
-/** How much of a hold the map takes to finish, so it is done before the box leaves. */
-const DONE_AT = 0.9
-/** The start of the round that plays while its box comes in. */
-const RUN_IN = 0.05
+/** The closest view, when the heatmap has the whole screen. */
+const CLOSE = 1.55
+/** The maps with the percentages and the numbers start a pause this much smaller, and grow to their full size by its end. */
+const SMALLER = 0.9
+/** The stops, counted from the top of the page. */
+const HABITS = 1
+const ODDS = 2
+const NUMBERS = 4
+/** The badges from Habits: how many at most, how much larger than there, and how far they drop into place. */
+const BADGES = { most: 8, size: 1.5, drop: 10 }
+/** The way between two boxes, as shares of it: what leaves, how the map moves, and what comes. All is done before the next box stops. */
+const WAY = { leave: [0, 0.4], move: [0.08, 0.92], come: [0.45, 0.92] } as const
+
+/** How far from its pause a box is fully there, and how far it is gone, in screens. The next one is 1.5 screens away. */
+const BOX = { full: 0.35, gone: 0.7 }
 
 const clamp = (v: number, low = 0, high = 1) => Math.max(low, Math.min(high, v))
 const mix = (a: number, b: number, part: number) => a + (b - a) * part
+const within = (part: number, [from, to]: readonly [number, number]) => clamp((part - from) / (to - from))
 
 /** One camera position, and how visible each layer is. */
 interface Scene {
@@ -80,10 +99,10 @@ interface Scene {
   odds: number
   play: number
   plan: number
-  /** How far each step has played, from 0 to 1. */
-  oddsRun: number
-  roundRun: number
-  planRun: number
+  /** The percentages and the numbers come one after another. At 1 all of them are there. */
+  come: number
+  /** How much of the round's short part has played, from 0 to 1. */
+  clip: number
 }
 
 /** A part of the screen in pixels. */
@@ -102,6 +121,7 @@ function prepare(info: MapInfo, shape: MapShape | null, view: HomeView, ramp: [n
   const [xs, ys] = [floor.map((p) => p.x), floor.map((p) => p.y)]
   const [left, top, right, bottom] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
 
+  const path = (rings: Point[][]) => new Path2D(rings.map((ring) => `M${ring.map(({ x, y }) => `${x} ${y}`).join('L')}Z`).join(''))
   const field = heatField(view.heat, projection, HOME_HEAT.step, HOME_HEAT.spread)
   const shares = Array.from(field.values, (v, i) => {
     const [x, y] = [i % field.nx, Math.floor(i / field.nx)]
@@ -109,8 +129,6 @@ function prepare(info: MapInfo, shape: MapShape | null, view: HomeView, ramp: [n
     return edge || field.max === 0 ? 0 : (v / field.max) ** HEAT_CURVE
   })
   const busiest = field.values.indexOf(field.max)
-  const path = (rings: Point[][]) => new Path2D(rings.map((ring) => `M${ring.map(({ x, y }) => `${x} ${y}`).join('L')}Z`).join(''))
-
   return {
     toScreen,
     left, top, right, bottom,
@@ -128,16 +146,17 @@ function prepare(info: MapInfo, shape: MapShape | null, view: HomeView, ramp: [n
     hottest: field.max > 0
       ? { x: (busiest % field.nx) * HOME_HEAT.step, y: Math.floor(busiest / field.nx) * HOME_HEAT.step }
       : { x: (left + right) / 2, y: (top + bottom) / 2 },
+    pins: view.pins.map(({ xy }) => toScreen(xy)),
   }
 }
 type Ground = ReturnType<typeof prepare>
 
 /** The round as lines through time, and the agents' pictures. */
-function prepareRound(replay: Replay, shape: MapShape | null, toScreen: Ground['toScreen'], redraw: () => void) {
+function prepareRound(replay: Replay, shape: MapShape | null, sites: Site[], redraw: () => void) {
   const paths = pathsOf(replay, shape && createRouter(shape))
-  const end = endOf(replay)
+  const site = sites.find((s) => s.name === replay.attack_site)?.xy ?? null
   return {
-    end,
+    start: siteEntry(replay.players.map(({ side }, i) => ({ side, path: paths[i]! })), site, stopAt(replay), HOME_ROUND.seconds),
     players: replay.players.map(({ agent, side }, i) => {
       const url = agentUrl(agent)
       const picture = url ? new Image() : null
@@ -145,9 +164,7 @@ function prepareRound(replay: Replay, shape: MapShape | null, toScreen: Ground['
         picture.onload = redraw
         picture.src = url
       }
-      const path = paths[i]!
-      const trail = Array.from({ length: Math.ceil(end / TRAIL_STEP) + 1 }, (_, k) => toScreen(placeAt(path, k * TRAIL_STEP).xy))
-      return { side, picture, path, trail }
+      return { side, picture, path: paths[i]! }
     }),
   }
 }
@@ -162,9 +179,9 @@ function freeSpace(track: HTMLElement, stops: HTMLElement[], stop: number, width
   if (stop === 0) {
     const dock = track.querySelector('.dock')
     const title = track.querySelector('h1')
-    const shown = track.querySelector('.home-shown')
-    if (dock) free.bottom = dock.getBoundingClientRect().top - start - room / 2
-    if (small && shown) free.top = shown.getBoundingClientRect().bottom - start + room
+    const lead = track.querySelector('.home-lead')
+    if (dock) free.bottom = dock.getBoundingClientRect().top - start - room / 2 - CAPTION
+    if (small && lead) free.top = lead.getBoundingClientRect().bottom - start + room
     if (!small && title) {
       // The words of the title, which are narrower than its box.
       const words = document.createRange()
@@ -182,47 +199,63 @@ function freeSpace(track: HTMLElement, stops: HTMLElement[], stop: number, width
   return free
 }
 
-/** What the map shows at a stop, and how far into its hold, from 0 to 1. */
-function sceneAt(stop: number, run: number, ground: Ground, free: Box, width: number, height: number): Scene {
+const LAYERS = ['pins', 'heat', 'odds', 'play', 'plan'] as const
+
+/** What the map shows while a box stands still, from the start of its pause (0) to the end (1). */
+function sceneAt(stop: number, pause: number, ground: Ground, free: Box, width: number, height: number): Scene {
   const middle = { x: (ground.left + ground.right) / 2, y: (ground.top + ground.bottom) / 2 }
-  const base: Scene = {
+  const scene: Scene = {
     ...middle,
     zoom: Math.min((free.right - free.left) / ground.width, (free.bottom - free.top) / ground.height),
     left: (free.left + free.right) / 2 / width,
     top: (free.top + free.bottom) / 2 / height,
     heat: 0, pins: 0, odds: 0, play: 0, plan: 0,
-    oddsRun: stop > 2 ? 1 : stop === 2 ? run : 0,
-    roundRun: stop > 3 ? 1 : stop === 3 ? mix(RUN_IN, 1, run) : 0,
-    planRun: stop === 4 ? run : 0,
+    come: 1,
+    clip: 0,
   }
-  switch (stop) {
-    case 0:
-      return { ...base, heat: 1, pins: 1 }
-    case 1: {
-      const near = run * run * (3 - 2 * run)
-      return { ...base, zoom: base.zoom * mix(1, 1.55, near), x: mix(middle.x, ground.hottest.x, 0.8 * near), y: mix(middle.y, ground.hottest.y, 0.8 * near), heat: run }
-    }
-    case 2:
-      return { ...base, odds: 1 }
-    case 3:
-      return { ...base, play: 1 }
-    default:
-      return { ...base, plan: 1 }
-  }
+  if (stop === 0) return { ...scene, heat: 1, pins: 1 }
+  if (stop === ODDS || stop === NUMBERS) scene.zoom *= mix(SMALLER, 1, pause)
+  if (stop !== HABITS) return { ...scene, [LAYERS[stop]!]: 1 }
+  // As close as it can be with the three spots from the top of the page still in view.
+  const edge = width > NARROW ? 40 : 28
+  const [halfX, halfY] = [(free.right - free.left) / 2 - edge, (free.bottom - free.top) / 2 - edge]
+  const ends = (values: number[]): [number, number] => (values.length > 0 ? [Math.min(...values), Math.max(...values)] : [0, 0])
+  const [[x0, x1], [y0, y1]] = [ends(ground.pins.map((p) => p.x)), ends(ground.pins.map((p) => p.y))]
+  const zoom = Math.max(scene.zoom, Math.min(scene.zoom * CLOSE, (2 * halfX) / Math.max(1, x1 - x0), (2 * halfY) / Math.max(1, y1 - y0)))
+  const inView = (wanted: number, low: number, high: number, half: number) =>
+    ground.pins.length === 0 ? wanted : low + half / zoom < high - half / zoom ? (low + high) / 2 : clamp(wanted, high - half / zoom, low + half / zoom)
+  return { ...scene, zoom, x: inView(mix(middle.x, ground.hottest.x, 0.8), x0, x1, halfX), y: inView(mix(middle.y, ground.hottest.y, 0.8), y0, y1, halfY), heat: 1 }
 }
+
+/** The map on the way from one box to the next: first the old things leave, then the new ones come. */
+function between(from: Scene, to: Scene, part: number): Scene {
+  const moved = within(part, WAY.move)
+  const eased = moved * moved * (3 - 2 * moved)
+  const [left, come] = [1 - within(part, WAY.leave), within(part, WAY.come)]
+  const scene = { ...from, come: left > 0 ? 1 : come }
+  for (const k of ['zoom', 'x', 'y', 'left', 'top'] as const) scene[k] = mix(from[k], to[k], eased)
+  // What both show stays.
+  for (const k of LAYERS) scene[k] = from[k] && to[k] ? 1 : from[k] ? left : to[k] ? (k === 'odds' || k === 'plan' ? Number(come > 0) : come) : 0
+  return scene
+}
+
+/** The pause in which the players move, counted from 0. */
+const PLAYS = 2
 
 /** How visible one of several things is when they appear one after another. */
 const inTurn = (run: number, i: number, n: number) => clamp((run * n - i) / 0.5)
 
-const SAY: Record<PinType, string> = { smoke: 'Smoked', trap: 'Trapped', operator: 'Sniped' }
+const SAY: Record<PinType, string> = { smoke: 'Smoked in', trap: 'Trapped in', operator: 'Held in' }
 const LABEL = { stem: 38, height: 44, gap: 6, dot: 9 }
 
 /** The map that stays behind the home page. Scrolling moves the camera from one stop to the next. */
-export function HomeMap({ info, shape, view, replay, description, tip, children }: Props) {
+export function HomeMap({ info, shape, view, replay, description, caption, tip, children }: Props) {
   const track = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const labels = useRef<HTMLDivElement>(null)
+  const badges = useRef<HTMLDivElement>(null)
+  const line = useRef<HTMLParagraphElement>(null)
   const [open, setOpen] = useState<PinType | null>(null)
   const [ramp, setRamp] = useState<[number, number, number][] | null>(null)
   useEffect(() => setRamp(heatRamp(canvas.current!)), [])
@@ -238,7 +271,6 @@ export function HomeMap({ info, shape, view, replay, description, tip, children 
   useEffect(() => {
     const calm = matchMedia('(prefers-reduced-motion: reduce)')
     let frame = 0
-    let camera: (Scene & { width: number; of: Ground }) | null = null
     const wake = () => {
       frame ||= requestAnimationFrame(tick)
     }
@@ -256,8 +288,10 @@ export function HomeMap({ info, shape, view, replay, description, tip, children 
         return { from, to: from + stop.offsetHeight - height }
       })
       holds.forEach(({ from, to }, i) => {
-        const away = Math.max(from + start, -start - to)
-        stops[i]!.dataset.shown = String(away < height * 0.7)
+        const away = Math.max(from + start, -start - to) / height
+        // Fades with the scroll position and not over time, so a box that stands still is never half there.
+        const shown = clamp((BOX.gone - away) / (BOX.gone - BOX.full))
+        stops[i]!.style.setProperty('--shown', String(calm.matches ? Math.ceil(shown) : shown))
       })
       if (-start > area.offsetHeight) return
       const size = Math.min(2, window.devicePixelRatio || 1)
@@ -275,34 +309,34 @@ export function HomeMap({ info, shape, view, replay, description, tip, children 
       const spots = [{ from: 0, to: 0 }, ...holds]
       const at = Math.max(0, spots.findLastIndex(({ from }) => scrolled >= from))
       const [here, next] = [spots[at]!, spots[at + 1]]
-      const run = calm.matches ? 1 : at === 0 ? 0 : clamp((scrolled - here.from) / ((here.to - here.from) * DONE_AT))
-      // The way from one hold to the next. With reduced motion it only cuts.
+      // Everything follows the scroll position directly, so the map can never be behind its box.
       const part = next ? clamp((scrolled - here.to) / (next.from - here.to)) : 0
-      const moved = calm.matches ? Math.round(part) : clamp((part - 0.15) / 0.75)
-      const eased = moved * moved * (3 - 2 * moved)
-      const scene = (stop: number, played: number) => sceneAt(stop, played, ground, freeSpace(area, stops, stop, width, height), width, height)
-      const from = scene(at, run)
-      const to = next && eased > 0 ? scene(at + 1, calm.matches ? 1 : 0) : from
-      const goal = { ...from }
-      for (const k of Object.keys(goal) as (keyof Scene)[]) goal[k] = mix(from[k], to[k], eased)
-      let settled = true
-      if (!camera || camera.width !== width || camera.of !== ground || calm.matches) camera = { ...goal, width, of: ground }
-      else {
-        for (const k of Object.keys(goal) as (keyof Scene)[]) {
-          const left = goal[k] - camera[k]
-          if (Math.abs(left) > 0.001 * Math.max(0.01, Math.abs(goal[k]))) {
-            camera[k] += left * 0.16
-            settled = false
-          } else camera[k] = goal[k]
-        }
-      }
-      live.current.grow = calm.matches ? 1 : Math.min(1, live.current.grow + 0.02)
-      if (live.current.grow < 1) settled = false
-      if (at > 0 || part > 0.5) setOpen(null)
+      const pause = at > 0 ? clamp((scrolled - here.from) / (here.to - here.from)) : 0
+      const scene = (stop: number, pause = 1) => sceneAt(stop, pause, ground, freeSpace(area, stops, stop, width, height), width, height)
+      const camera = calm.matches ? scene(at + Math.round(part)) : part > 0 ? between(scene(at), scene(at + 1, 0), part) : scene(at, pause)
+      // The round runs from the moment the players start to show until they are gone again.
+      const [before, play, after] = [holds[PLAYS - 1], holds[PLAYS], holds[PLAYS + 1]]
+      const begin = before && play ? mix(before.to, play.from, WAY.come[0]) : 0
+      const finish = play && after ? mix(play.to, after.from, WAY.leave[1]) : (play?.to ?? 0)
+      camera.clip = play && !calm.matches ? clamp((scrolled - begin) / (finish - begin)) : 1
+      const moving = !calm.matches && at === 0 && part === 0 && live.current.grow < 1
+      live.current.grow = moving ? Math.min(1, live.current.grow + 0.02) : 1
+      if (at > 0 || part > WAY.leave[1] / 2) setOpen(null)
 
-      draw(g, { width, height, ground, view, round: live.current.round, camera, grow: live.current.grow })
-      if (labels.current) placePins(labels.current, view, ground, camera, scene(0, 0), freeSpace(area, stops, 0, width, height), width, height)
-      if (!settled) wake()
+      draw(g, { width, height, ground, view, round: live.current.round, camera, full: scene(NUMBERS).zoom, grow: live.current.grow })
+      if (labels.current) placePins(labels.current, view, ground, camera, scene(0), freeSpace(area, stops, 0, width, height), width, height)
+      if (line.current) {
+        const top = scene(0)
+        const { x, y } = onScreen({ x: (ground.left + ground.right) / 2, y: ground.bottom }, top, width, height)
+        line.current.style.transform = `translate(${x.toFixed(1)}px, ${(y + 8).toFixed(1)}px) translateX(-50%)`
+        line.current.style.opacity = String(camera.pins)
+      }
+      if (badges.current) {
+        const leaving = at === HABITS ? within(part, WAY.leave) : 0
+        const shown = (i: number, n: number) => (calm.matches ? Number(camera.heat === 1 && camera.pins === 0) : at === HABITS ? badgeShown(i, n, pause, leaving) : 0)
+        placeBadges(badges.current, view, ground, camera, scene(HABITS), stops[HABITS - 1]!, shown, width, height)
+      }
+      if (moving) wake()
     }
     live.current.wake = wake
     wake()
@@ -326,9 +360,9 @@ export function HomeMap({ info, shape, view, replay, description, tip, children 
     live.current.wake()
   }, [ground, view])
   useEffect(() => {
-    live.current.round = ground && replay ? prepareRound(replay, shape, ground.toScreen, () => live.current.wake()) : null
+    live.current.round = ground && replay ? prepareRound(replay, shape, view?.sites ?? [], () => live.current.wake()) : null
     live.current.wake()
-  }, [ground, replay, shape])
+  }, [ground, replay, shape, view])
   // A label that opens or changes its width needs its place again.
   useEffect(() => live.current.wake(), [open, view])
 
@@ -336,8 +370,18 @@ export function HomeMap({ info, shape, view, replay, description, tip, children 
     <div ref={track} className="home-track">
       <div ref={stage} className="home-stage">
         <canvas ref={canvas} role="img" aria-label={description} />
+        <p ref={line} className="home-shown" role="status">
+          {caption}
+        </p>
+        <div ref={badges} className="home-pins" aria-hidden="true">
+          {view?.spots.map(({ group, icon, share }, i) => (
+            <span key={i} className="home-badge" data-spot={i}>
+              <Badge group={group} icon={icon} radius={radiusOf(share)} heat={Math.sqrt(share)} filled />
+            </span>
+          ))}
+        </div>
         <div ref={labels} className="home-pins">
-          {view?.pins.map(({ type, times, icon }) => {
+          {view?.pins.map(({ type, rounds, icon }) => {
             const { title, text, link } = tip(type)
             const shown = open === type
             return (
@@ -346,9 +390,9 @@ export function HomeMap({ info, shape, view, replay, description, tip, children 
                 <button type="button" aria-label={`${title}: ${text}`} aria-expanded={shown} onClick={() => setOpen(shown ? null : type)}>
                   <AbilityIcon id={icon} />
                   <span className="home-pin-long">
-                    {SAY[type]} {times} {times === 1 ? 'time' : 'times'}
+                    {SAY[type]} {rounds} rounds
                   </span>
-                  <span className="home-pin-short">{times}×</span>
+                  <span className="home-pin-short">{rounds}×</span>
                 </button>
                 {shown && (
                   <div className="home-tip">
@@ -382,12 +426,12 @@ const around = ({ x, y }: Point, half: number): Box => ({ left: x - half, right:
 const touch = (a: Box, b: Box, gap: number) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap
 
 /** Labels never cover each other or a spot if there is any other way. Then they keep off the lines and the sites' letters. */
-const COST = { label: 10000, line: 1000, letter: 150, shot: 60 }
+const COST = { label: 10000, line: 1000, letter: 150 }
 const TOPS = [18, 26, ...Array.from({ length: 30 }, (_, i) => LABEL.stem + i * 8)].flatMap((stem) => [-stem - LABEL.height, stem])
 const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
 
 /** The best place for each label: close to its spot, above it when there is room. */
-function arrange(spots: Spot[], letters: Box[], shots: Box[], free: Box): Place[] {
+function arrange(spots: Spot[], letters: Box[], free: Box): Place[] {
   const { gap, dot, height } = LABEL
   const dots = spots.map((spot) => around(spot, dot))
   let best: { total: number; places: Place[] } = { total: Infinity, places: [] }
@@ -412,7 +456,7 @@ function arrange(spots: Spot[], letters: Box[], shots: Box[], free: Box): Place[
             (box.top < free.top || box.bottom > free.bottom ? COST.label : 0) +
             COST.label * (hits(boxes) + hits(dots)) +
             COST.line * (hits(lines) + hits(boxes, line, 0)) +
-            COST.letter * hits(letters) + (hits(shots) ? COST.shot : 0)
+            COST.letter * hits(letters)
           if (!pick || cost < pick.cost) pick = { cost, place: { top, shift }, box, line }
         }
       }
@@ -440,12 +484,7 @@ function placePins(labels: HTMLElement, view: HomeView, ground: Ground, camera: 
   let saved = arranged.get(labels)
   if (saved?.key !== key) {
     const letters = view.sites.map(({ xy }) => around(atRest(xy), 12))
-    const shots = view.pins.flatMap(({ shot }) => {
-      if (!shot) return []
-      const [a, b] = [atRest(shot[0]), atRest(shot[1])]
-      return Array.from({ length: 41 }, (_, i) => around({ x: mix(a.x, b.x, i / 40), y: mix(a.y, b.y, i / 40) }, 1))
-    })
-    saved = { key, places: arrange(found.map(({ spot }) => spot), letters, shots, free) }
+    saved = { key, places: arrange(found.map(({ spot }) => spot), letters, free) }
     arranged.set(labels, saved)
   }
   found.forEach(({ element, pin, spot: { x, y } }, i) => {
@@ -467,6 +506,40 @@ function placePins(labels: HTMLElement, view: HomeView, ground: Ground, camera: 
     const below = top + LABEL.height + 8
     style.setProperty('--tip-top', `${y + below + tip.offsetHeight > free.bottom ? top - 8 - tip.offsetHeight : below}px`)
     style.setProperty('--tip', `${clamp(x - tip.offsetWidth / 2, 12, width - tip.offsetWidth - 12) - x}px`)
+  })
+}
+
+/** The same sizes as on Habits. */
+const radiusOf = (share: number) => 11 + 8 * Math.sqrt(share)
+
+/** Puts the badges from Habits on the map. Which ones is decided for the pause, so they don't change while the map moves. */
+function placeBadges(
+  layer: HTMLElement, view: HomeView, ground: Ground, camera: Scene, still: Scene, stop: HTMLElement,
+  shownOf: (i: number, n: number) => number, width: number, height: number,
+) {
+  const big = width > NARROW ? 1 : 0.7
+  const size = BADGES.size * big
+  const at = (xy: XY, scene: Scene) => onScreen(ground.toScreen(xy), scene, width, height)
+  // The box as it stands in the pause.
+  const hold = stop.querySelector('.home-hold')!.getBoundingClientRect()
+  const panel = stop.querySelector('.home-panel')!.getBoundingClientRect()
+  const card = { x: panel.left - layer.getBoundingClientRect().left, y: panel.top - hold.top, width: panel.width, height: panel.height }
+  const letters = view.sites.map(({ xy }) => {
+    const { x, y } = at(xy, still)
+    return { x: x - 13 * big, y: y - 15 * big, width: 26 * big, height: 30 * big }
+  })
+  const spots = view.spots.map(({ group, icon, share }) => ({ ...at(group.xy, still), radius: radiusOf(share) * size, agent: icon === 'operator' ? icon : group.uses[0]!.agent }))
+  const picked = pickBadges(spots, BADGES.most, { x: 0, y: HEADER, width, height: height - HEADER }, [card, ...letters])
+  layer.querySelectorAll<HTMLElement>('[data-spot]').forEach(({ style }, i) => {
+    const order = picked.indexOf(i)
+    const shown = order < 0 ? 0 : shownOf(order, picked.length)
+    style.visibility = shown > 0 ? 'visible' : 'hidden'
+    if (shown === 0) return
+    const { x, y } = at(view.spots[i]!.group.xy, camera)
+    // Only on the way in. On the way out it just fades.
+    const drop = camera.heat === 1 ? (1 - shown) ** 2 * BADGES.drop : 0
+    style.opacity = String(shown)
+    style.transform = `translate(${x.toFixed(1)}px, ${(y - drop).toFixed(1)}px) translate(-50%, -50%) scale(${size})`
   })
 }
 
@@ -497,12 +570,14 @@ interface Picture {
   view: HomeView
   round: Round | null
   camera: Scene
+  /** The zoom at which the numbers' map is at its full size. */
+  full: number
   /** From 0 to 1 while the heat of a new team comes in. */
   grow: number
 }
 
 function draw(g: CanvasRenderingContext2D, picture: Picture) {
-  const { width, height, ground, view, round, camera, grow } = picture
+  const { width, height, ground, view, round, camera, full, grow } = picture
   const at = (p: Point) => onScreen(p, camera, width, height)
   const place = (xy: XY) => at(ground.toScreen(xy))
   const big = width > NARROW ? 1 : 0.7
@@ -555,12 +630,14 @@ function draw(g: CanvasRenderingContext2D, picture: Picture) {
   }
   // The most likely site comes last.
   const ranked = view.odds.toSorted((a, b) => Number(a.site === view.common) - Number(b.site === view.common) || a.attacked.part - b.attacked.part)
-  const oddsOf = (name: string) => camera.odds * inTurn(camera.oddsRun, ranked.findIndex((o) => o.site === name), ranked.length)
-  const planOf = (i: number) => camera.plan * inTurn(camera.planRun, i, view.plan.length)
+  const oddsOf = (name: string) => camera.odds * inTurn(camera.come, ranked.findIndex((o) => o.site === name), ranked.length)
+  const planOf = (i: number) => camera.plan * inTurn(camera.come, i, view.plan.length)
   for (const site of view.sites) {
     const at = place(site.xy)
     // A percentage or a number in the same place takes over from the letter.
-    const number = view.plan.findIndex(({ xy }) => xy && Math.hypot(place(xy).x - at.x, place(xy).y - at.y) < 30 * big)
+    // Measured at full size, so a letter can't come back while the map grows.
+    const from = ground.toScreen(site.xy)
+    const number = view.plan.findIndex(({ xy }) => xy && Math.hypot(ground.toScreen(xy).x - from.x, ground.toScreen(xy).y - from.y) * full < 30 * big)
     const over = Math.max(oddsOf(site.name), number < 0 ? 0 : planOf(number))
     write(site.name, at, 34 * big, COLORS.white, 0.9 * (1 - clamp(over * 3)))
   }
@@ -578,11 +655,6 @@ function draw(g: CanvasRenderingContext2D, picture: Picture) {
       g.globalAlpha = 1
       write(String(i + 1), { x, y: y + 1 }, 24 * big, COLORS.ink, plan)
     })
-  }
-  if (camera.pins > 0.01) {
-    g.globalAlpha = camera.pins
-    for (const { shot } of view.pins) if (shot) drawShot(shot)
-    g.globalAlpha = 1
   }
 
   function corners({ xy, zone }: Site): [Point, Point] {
@@ -616,16 +688,18 @@ function draw(g: CanvasRenderingContext2D, picture: Picture) {
     g.globalAlpha = 1
   }
 
-  function drawRound({ end, players }: Round) {
-    const t = camera.roundRun * end
+  function drawRound({ start, players }: Round) {
+    const t = start + camera.clip * HOME_ROUND.seconds
     const side = 36 * big
     const heads: { at: Point; color: string; picture: HTMLImageElement | null }[] = []
-    for (const { side: team, path, picture, trail } of players) {
+    for (const { side: team, path, picture } of players) {
       const color = team === 'attack' ? COLORS.coral : COLORS.sky
       const now = placeAt(path, t)
-      if (team === 'attack') {
+      if (team === 'attack' && now.alive) {
+        const steps = Math.round(HOME_ROUND.trail / TRAIL_STEP)
+        const trail = Array.from({ length: steps + 1 }, (_, k) => ground.toScreen(placeAt(path, Math.max(0, t - (steps - k) * TRAIL_STEP)).xy))
         g.beginPath()
-        trail.slice(0, Math.floor(t / TRAIL_STEP) + 1).forEach((p, k) => {
+        trail.forEach((p, k) => {
           const { x, y } = at(p)
           const before = trail[k - 1]
           // A teleport leaves a gap in the line.
@@ -680,18 +754,5 @@ function draw(g: CanvasRenderingContext2D, picture: Picture) {
       if (picture?.complete && picture.naturalWidth) g.drawImage(picture, left + edge, top + edge, side - 2 * edge, side - 2 * edge)
     }
     g.globalAlpha = 1
-  }
-
-  /** A real kill, from the shooter to the player who was hit. */
-  function drawShot([shooter, hit]: [XY, XY]) {
-    const [from, to] = [place(shooter), place(hit)]
-    g.beginPath()
-    g.moveTo(from.x, from.y)
-    g.lineTo(to.x, to.y)
-    g.strokeStyle = COLORS.white
-    g.lineWidth = 2
-    g.setLineDash([8, 6])
-    g.stroke()
-    g.setLineDash([])
   }
 }

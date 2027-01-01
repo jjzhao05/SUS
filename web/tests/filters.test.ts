@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { inRounds, mapsPlayed, matchesOnMap, narrowAbilities, playerLabels, selectSample } from '../src/lib/filters.ts'
+import { inRounds, mapsPlayed, matchesOnMap, options, playerLabels, selectSample } from '../src/lib/filters.ts'
+import { readable } from '../src/lib/names.ts'
 import { madeUpHabits, round, use } from './fixtures.ts'
 
 const habits = madeUpHabits()
-const names = playerLabels(habits)
-const none = { player: null, agent: null, ability: null }
+
 
 describe('last N matches', () => {
   it('counts only matches that included the map', () => {
@@ -37,33 +37,15 @@ describe('sample', () => {
   })
 })
 
-describe('player, agent and ability filters', () => {
+describe('entries and names', () => {
   const r = round('1', 'beta', 1, 'attack')
-  const uses = [
-    use(r, 'p1', 'omen', 'dark-cover'),
-    use(r, 'p1', 'omen', 'paranoia'),
-    use(r, 'p1', 'viper', 'toxic-screen'),
-    use(r, 'p2', 'sova', 'recon-bolt'),
-  ]
-  it('applies all three', () => {
-    const result = narrowAbilities(uses, { player: 'p1', agent: 'omen', ability: 'paranoia' }, names)
-    expect(result.entries).toEqual([uses[1]])
-  })
-  it('offers only what the earlier choices leave', () => {
-    const result = narrowAbilities(uses, { ...none, player: 'p1', agent: 'omen' }, names)
-    expect(result.players.map((o) => o.name)).toEqual(['one', 'two'])
-    expect(result.agents.map((o) => o.value)).toEqual(['omen', 'viper'])
-    expect(result.abilities.map((o) => o.name)).toEqual(['Dark Cover', 'Paranoia'])
-  })
-  it('resets choices that no longer exist to All', () => {
-    const result = narrowAbilities(uses, { player: 'p2', agent: 'omen', ability: 'dark-cover' }, names)
-    expect(result).toMatchObject({ player: 'p2', agent: null, ability: null })
-    expect(result.entries).toEqual([uses[3]])
-    expect(narrowAbilities(uses, { ...none, player: 'gone' }, names).entries).toHaveLength(4)
-  })
   it('joins entries to rounds by id', () => {
     const other = round('2', 'beta', 1, 'attack')
-    expect(inRounds([...uses, use(other, 'p1', 'omen', 'paranoia')], [other])).toHaveLength(1)
+    expect(inRounds([use(r, 'p1', 'omen', 'dark-cover'), use(other, 'p1', 'omen', 'paranoia')], [other])).toHaveLength(1)
+  })
+  it('lists choices with the most used first', () => {
+    const uses = ['paranoia', 'dark-cover', 'dark-cover'].map((ability) => use(r, 'p1', 'omen', ability))
+    expect(options(uses, (u) => u.ability, readable).map((o) => [o.name, o.count])).toEqual([['Dark Cover', 2], ['Paranoia', 1]])
   })
   it('tells apart players who share a name', () => {
     const label = playerLabels({ ...habits, players: { p1: 'same', p2: 'same', p3: 'solo' } })

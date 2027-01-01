@@ -1,26 +1,25 @@
-import type { AbilityUse, Habits, MapInfo, MapShape, OperatorTargetsFile, SiteName, XY } from '../data/types.ts'
+import type { Habits, MapInfo, MapShape, SiteName, XY } from '../data/types.ts'
 import { kindOf } from './abilities.ts'
+import { abilityUses, areas, exactSpots, heatMarks, toFloor, weaponUses, type Group, type Use } from './exact.ts'
 import { inRounds, selectSample, type Sample } from './filters.ts'
-import { castMarks, operatorHits, roundMarks, type Mark } from './marks.ts'
+import type { Mark } from './marks.ts'
 import { mostCommonSite } from './next.ts'
-import { inSpot, siteResults, type SiteResult } from './outcomes.ts'
+import { siteResults, type SiteResult } from './outcomes.ts'
 import type { ReportParams } from './params.ts'
-import { mostCommon, sidePlan, type Suggestion } from './plan.ts'
-import { describeSpot, distance, PLAYER_SPOT, siteLetters, topSpots } from './spots.ts'
+import { BADGE_ROUNDS } from './piles.ts'
+import { sidePlan, type Suggestion } from './plan.ts'
+import { distance, PLAYER_SPOT, siteLetters } from './spots.ts'
 
 export type PinType = 'smoke' | 'trap' | 'operator'
 
-/** The place with the most smokes, traps or Operator kills. */
+/** Their busiest spot with smokes, traps or the Operator. */
 export interface Pin {
   type: PinType
   xy: XY
   place: string
-  /** The ability used most from here, or "operator". */
+  /** The ability, or "operator". */
   icon: string
-  /** Smokes used, traps placed, or kills. */
-  times: number
-  /** For the Operator: one real shot from here, from the shooter to the player who was hit. */
-  shot: [from: XY, to: XY] | null
+  rounds: number
 }
 
 export interface Site {
@@ -30,10 +29,20 @@ export interface Site {
   zone: [min: XY, max: XY] | null
 }
 
+export interface HomeSpot {
+  group: Group
+  /** An ability, or "operator". */
+  icon: string
+  /** How busy it is next to the busiest one of its kind, from 0 to 1. */
+  share: number
+}
+
 /** Everything the home page shows about one team on one map. */
 export interface HomeView {
   sample: Sample
   heat: Mark[]
+  /** The busiest spot of every ability, like on Habits: first the ones with a pin, then the others, busiest first. */
+  spots: HomeSpot[]
   pins: Pin[]
   sites: Site[]
   odds: SiteResult[]
@@ -42,23 +51,8 @@ export interface HomeView {
   plan: (Suggestion & { xy: XY | null })[]
 }
 
-/** Whether a straight line goes through a wall. The map has no heights, so a shot over a low wall counts too. */
-export function crossesWall([a, b]: [XY, XY], walls: XY[][]): boolean {
-  const side = (p: XY, q: XY, r: XY) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
-  return walls.some((ring) =>
-    ring.some((c, i) => {
-      const d = ring[(i + 1) % ring.length]!
-      return side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b)
-    }),
-  )
-}
-
-function abilityPin(type: PinType, uses: AbilityUse[], map: string): Pin[] {
-  const [spot] = topSpots(roundMarks(uses), PLAYER_SPOT, 1)
-  if (!spot) return []
-  const here = uses.filter((u) => inSpot(spot, u.cast_xy))
-  return [{ type, xy: spot.xy, place: describeSpot(spot.xy, map), icon: mostCommon(here.map((u) => u.ability)), times: here.length, shot: null }]
-}
+/** A long wall has no one place, so an icon for it says little. */
+const NO_ICON = ['toxic-screen']
 
 const PLAN_SHOWN = 3
 
@@ -68,19 +62,10 @@ export function homeView(
   { matches, side }: Pick<ReportParams, 'matches' | 'side'>,
   info: MapInfo,
   shape: MapShape | null,
-  targets: OperatorTargetsFile | null,
 ): HomeView {
   const sample = selectSample(habits, map, matches, side)
   const uses = inRounds(habits.abilities, sample.rounds)
   const walls = shape?.walls ?? []
-
-  const kills = operatorHits(inRounds(habits.operators, sample.rounds), targets).hits.filter((h) => h.kill)
-  const [nest] = topSpots(kills.map((h, i) => ({ xy: h.xy, unit: String(i) })), PLAYER_SPOT, 1)
-  const fromNest = nest ? kills.filter((h) => inSpot(nest, h.xy)) : []
-  const shot = fromNest
-    .flatMap((h): [XY, XY][] => (h.target_xy ? [[h.xy, h.target_xy]] : []))
-    .filter((line) => !crossesWall(line, walls))
-    .sort((a, b) => distance(...b) - distance(...a))[0]
 
   const letters = siteLetters(info, shape?.plants ?? [], map)
   const sites = letters.map(({ name, xy }): Site => {
@@ -93,7 +78,7 @@ export function homeView(
 
   const attacks = selectSample(habits, map, matches, 'attack').rounds
   const names = letters.map((s) => s.name)
-  const plans = (side === 'both' ? (['defense', 'attack'] as const) : [side]).map((s) => sidePlan(habits, sample.rounds, map, s, names).suggestions)
+  const plans = (side === 'both' ? (['defense', 'attack'] as const) : [side]).map((s) => sidePlan({ habits, rounds: sample.rounds, map, info }, s).suggestions)
   // One from each side in turn, with the ones that have a place on the map first.
   const inTurn = Array.from({ length: Math.max(...plans.map((p) => p.length)) }, (_, i) => plans.flatMap((p) => p[i] ?? [])).flat()
   const placed = inTurn.map((s) => ({ ...s, xy: typeof s.at === 'string' ? (sites.find((site) => site.name === s.at)?.xy ?? null) : (s.at ?? null) }))
@@ -102,16 +87,27 @@ export function homeView(
     .sort((a, b) => Number(!a.xy) - Number(!b.xy))
     .slice(0, PLAN_SHOWN)
 
+  const shown = abilityUses(uses)
+  const floor = (xy: XY) => (walls.length > 0 ? toFloor(walls, xy) : xy)
+  const grouped = (uses: Use[], iconOf: (group: Group) => string): HomeSpot[] => {
+    const groups = areas(exactSpots(uses, map, floor), map, floor).filter((g) => g.rounds >= BADGE_ROUNDS)
+    return groups.map((group) => ({ group, icon: iconOf(group), share: group.rounds / groups[0]!.rounds }))
+  }
+  // Only the spot where they use an ability most, so an icon never stands at a place that is rare for it.
+  const abilities = grouped(shown, (g) => g.uses[0]!.ability!).filter((s, i, all) => !NO_ICON.includes(s.icon) && all.findIndex((o) => o.icon === s.icon) === i)
+  const busiest: [PinType, HomeSpot | undefined][] = [
+    ['smoke', abilities.find((s) => kindOf(s.icon) === 'smokes')],
+    ['trap', abilities.find((s) => kindOf(s.icon) === 'traps')],
+    // Someone holds an Operator for a whole round, so its rounds can't be compared with those of an ability.
+    ['operator', grouped(weaponUses(inRounds(habits.operators, sample.rounds)), () => 'operator')[0]],
+  ]
+  const pinned = busiest.flatMap(([type, spot]) => (spot ? [{ type, spot }] : []))
+
   return {
     sample,
-    heat: castMarks(uses),
-    pins: [
-      ...abilityPin('smoke', uses.filter((u) => kindOf(u.ability) === 'smokes'), map),
-      ...abilityPin('trap', uses.filter((u) => kindOf(u.ability) === 'traps'), map),
-      ...(nest
-        ? [{ type: 'operator' as const, xy: shot?.[0] ?? nest.xy, place: describeSpot(nest.xy, map), icon: 'operator', times: fromNest.length, shot: shot ?? null }]
-        : []),
-    ],
+    heat: heatMarks(shown, 'exact'),
+    spots: [...pinned.map((p) => p.spot), ...abilities.filter((s) => !pinned.some((p) => p.spot === s))],
+    pins: pinned.map(({ type, spot: { group, icon } }) => ({ type, icon, xy: group.xy, place: group.place, rounds: group.rounds })),
     sites,
     odds: siteResults(attacks, names),
     common: mostCommonSite(attacks),
