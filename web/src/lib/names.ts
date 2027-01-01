@@ -41,5 +41,6 @@ export const SIDE_LABEL: Record<Side | 'both', string> = { attack: 'Attack', def
 export const sidePhrase = (side: Side | 'both') =>
   ({ attack: 'on attack', defense: 'on defense', both: 'on both sides' })[side]
 
-/** The picture's file name for an agent: "KAY/O" and "kay/o" are both "kay-o". */
-export const agentFile = (agent: string) => agent.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+/** The icon's file name: "viper's-pit" is "viper-s-pit", and "KAY/O" and "kay/o" are both "kay-o". */
+export const iconFile = (id: string) => id.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+export const agentFile = iconFile

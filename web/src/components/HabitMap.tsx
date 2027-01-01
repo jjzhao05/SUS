@@ -264,7 +264,7 @@ function HeatCanvas({ field, width, height, clip }: { field: HeatField; width: n
 }
 
 /** The colors live in styles.css, so the legend and the map always match. */
-function heatRamp(element: HTMLElement): Color[] {
+export function heatRamp(element: HTMLElement): Color[] {
   const style = getComputedStyle(element)
   return [1, 2, 3, 4, 5].map((n) => {
     const hex = style.getPropertyValue(`--heat-${n}`).trim()

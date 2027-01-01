@@ -71,6 +71,16 @@ describe('recent reports', () => {
     clearRecent(store)
     expect(readRecent(store)).toEqual([])
   })
+  it('lists a team and map once, with the filters used last', () => {
+    const store = memory()
+    saveRecent(report('1'), 'Team 1', new Date(0), store)
+    saveRecent({ ...report('1'), map: 'alpha' }, 'Team 1', new Date(0), store)
+    saveRecent({ ...report('1'), matches: 'all' }, 'Team 1', new Date(0), store)
+    expect(readRecent(store).map((r) => parseParams(new URLSearchParams(r.search)))).toMatchObject([
+      { map: 'beta', matches: 'all' },
+      { map: 'alpha' },
+    ])
+  })
   it('ignores damaged storage', () => {
     const store = memory()
     for (const bad of ['{', '{}', '[1,{"teamName":"x"}]']) {

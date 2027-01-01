@@ -2,7 +2,7 @@
 
 Scouting reports for VALORANT coaches, for Category 1 of the hackathon. It combines both blueprints: utility placement and the Operator profiler.
 
-1. **Opponent:** pick a team, a map and how many matches to use. Cloud9 and Cloud9 GC are one click away, to scout ourselves.
+1. **Opponent:** pick a team, a map and how many matches to use. The map behind the form shows that team's real matches: scrolling moves from their habits to the site odds, a past round and the game plan. Before you pick a team it shows Cloud9 on Haven as an example.
 2. **Habits:** maps of where they use abilities, the Operator and the Odin, with traps first. The rounds behind the numbers are listed at the bottom.
 3. **What's next:** which site they usually attack, early abilities that hint at it, how often they switch sites, and how often the model is right.
 4. **Replay:** plays one of their past attack rounds, with the model's odds for each site, the reasons when the odds jump, and where they really went.
@@ -86,6 +86,7 @@ The folder only has files made by our own scripts. The organizers allow showing 
 | `npm run league` | Joins all teams, to compare one with the rest |
 | `npm run backtest` | Checks for every team whether earlier habits came back in the next match |
 | `node scripts/get-agents.ts` | Downloads the agent pictures again, for new agents (macOS) |
+| `node scripts/get-abilities.ts` | Downloads the smoke, trap and Operator icons again, for new agents (macOS) |
 | `npm run demo` | Builds the online demo into `data/demo/` |
 | `npm test` | Runs the tests |
 | `npm run typecheck` | Checks types |
@@ -154,7 +155,7 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 ## Data sources
 
 - Match data: GRID and Cloud9, from the hackathon's data repo
-- Location names and agent pictures: valorant-api.com. The pictures belong to Riot Games. They are in `src/assets/agents/`, so the app doesn't load them from that site
+- Location names, agent pictures and ability icons: valorant-api.com. The pictures and icons belong to Riot Games. They are in `src/assets/agents/` and `src/assets/abilities/`, so the app doesn't load them from that site
 
 ## Fonts
 

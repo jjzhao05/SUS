@@ -1,5 +1,5 @@
 import { LEAGUE_ROUNDS, PLAN_CERTAINTY, PLAN_GAP, PLAN_ROUNDS, UNUSUAL } from '../config.ts'
-import type { AbilityUse, Habits, OperatorEntry, Round, Side, SiteName } from '../data/types.ts'
+import type { AbilityUse, Habits, OperatorEntry, Round, Side, SiteName, XY } from '../data/types.ts'
 import { kindOf, KINDS, type Kind } from './abilities.ts'
 import { inRounds } from './filters.ts'
 import { standsOut, type League } from './league.ts'
@@ -19,6 +19,8 @@ export interface Suggestion {
   link: Partial<ReportParams> | null
   /** The agent it is about, when there is one. */
   agent?: string
+  /** The site or spot it is about, when there is one. */
+  at?: SiteName | XY
 }
 
 export interface KindRow {
@@ -53,7 +55,7 @@ export interface SidePlan {
   shown: { kind: Kind; uses: AbilityUse[]; spots: Spot[] } | null
 }
 
-const mostCommon = (values: string[]) => {
+export const mostCommon = (values: string[]) => {
   const counts = new Map<string, number>()
   for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1)
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0]
@@ -85,6 +87,7 @@ function weaponTip(entries: OperatorEntry[], map: string, side: Side): Suggestio
       evidence: `There in ${share(best.part, best.whole)} with the Operator.`,
       link: { view: 'operator', side, spot: 1 },
       agent: mostCommon(entries.filter((e) => e.positions.some(([, x, y]) => inSpot(spot, [x, y]))).map((e) => e.agent)),
+      at: spot.xy,
     },
   ]
 }
@@ -138,15 +141,18 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
         text: `Attack ${weak.site.site}`,
         evidence: `They won ${share(weak.site.won.part, weak.site.won.whole)} there and ${percent(weak.rest.part, weak.rest.whole)} elsewhere.${othersWin(weak.site.site)}`,
         link: null,
+        at: weak.site.site,
       })
     }
-    const traps = found.find((f) => f.row.kind === 'traps')?.row
+    const trapped = found.find((f) => f.row.kind === 'traps')
+    const traps = trapped?.row
     if (traps && traps.rounds >= PLAN_ROUNDS) {
       suggestions.push({
         text: `Clear traps near ${traps.place}`,
         evidence: `Placed from there in ${outOf(traps.rounds, traps.whole)} rounds with traps (${percent(traps.rounds, traps.whole)}), most often ${readable(traps.ability)}.`,
         link: { view: 'abilities', kind: 'traps', side, spot: 1 },
         agent: traps.agent,
+        at: trapped!.spots[0]!.xy,
       })
     }
   } else {
@@ -156,6 +162,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
         text: `Expect ${first.site}`,
         evidence: `They attacked it in ${share(first.attacked.part, first.attacked.whole)}.`,
         link: null,
+        at: first.site,
       })
     }
     const strong = standout(sites, true)
@@ -164,6 +171,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
         text: `Strengthen ${strong.site.site}`,
         evidence: `They won ${share(strong.site.won.part, strong.site.won.whole)} there and ${percent(strong.rest.part, strong.rest.whole)} elsewhere.${othersWin(strong.site.site)}`,
         link: null,
+        at: strong.site.site,
       })
     }
   }
