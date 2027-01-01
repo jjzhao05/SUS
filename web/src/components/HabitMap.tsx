@@ -242,25 +242,28 @@ function HeatCanvas({ field, width, height, clip }: { field: HeatField; width: n
     canvas.height = Math.round(height * scale)
     if (field.max === 0) return
 
-    const small = document.createElement('canvas')
-    small.width = field.nx
-    small.height = field.ny
-    const smallContext = small.getContext('2d')
-    if (!smallContext) return
-    const ramp = heatRamp(canvas)
-    const image = smallContext.createImageData(field.nx, field.ny)
-    field.values.forEach((value, i) => {
-      const [r, g, b, alpha] = heatColor(value / field.max, ramp)
-      image.data.set([r, g, b, alpha * 255], i * 4)
-    })
-    smallContext.putImageData(image, 0, 0)
-
     context.scale(scale, scale)
     if (clip) context.clip(new Path2D(clip), 'evenodd')
     context.imageSmoothingQuality = 'high'
-    context.drawImage(small, 0, 0, field.nx * HEAT_STEP, field.ny * HEAT_STEP)
+    context.drawImage(heatImage(field, heatRamp(canvas)), 0, 0, field.nx * HEAT_STEP, field.ny * HEAT_STEP)
   }, [field, width, height, clip])
   return <canvas ref={ref} aria-hidden="true" />
+}
+
+/** The heatmap with one pixel for each square. Drawn larger, it turns smooth. */
+export function heatImage(field: HeatField, ramp: Color[]): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = field.nx
+  canvas.height = field.ny
+  const context = canvas.getContext('2d')
+  if (!context || field.max === 0) return canvas
+  const image = context.createImageData(field.nx, field.ny)
+  field.values.forEach((value, i) => {
+    const [r, g, b, alpha] = heatColor(value / field.max, ramp)
+    image.data.set([r, g, b, alpha * 255], i * 4)
+  })
+  context.putImageData(image, 0, 0)
+  return canvas
 }
 
 /** The colors live in styles.css, so the legend and the map always match. */
@@ -291,26 +294,26 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   return width
 }
 
-const textWidth = () => {
+const textWidth = (font: string) => () => {
   const context = document.createElement('canvas').getContext('2d')
-  if (context) context.font = `${NAME_FONT}, system-ui, sans-serif`
+  if (context) context.font = `${font}, system-ui, sans-serif`
   return (text: string) => context?.measureText(text).width ?? text.length * 7
 }
 
 /** Measures a name, and again once the font has loaded. */
-function useTextWidth() {
-  const [measure, setMeasure] = useState(textWidth)
+export function useTextWidth(font = NAME_FONT) {
+  const [measure, setMeasure] = useState(textWidth(font))
   useEffect(() => {
     let current = true
     // Without the font the names are drawn, and measured, in the fallback font.
-    document.fonts.load(NAME_FONT).then(
-      () => current && setMeasure(textWidth),
+    document.fonts.load(font).then(
+      () => current && setMeasure(textWidth(font)),
       () => {},
     )
     return () => {
       current = false
     }
-  }, [])
+  }, [font])
   return measure
 }
 
@@ -320,7 +323,7 @@ const tipPosition = ({ left, top }: { left: string; top: string }) => ({
   top: `max(60px, ${top})`,
 })
 
-function PlainGrid({ width, height }: { width: number; height: number }) {
+export function PlainGrid({ width, height }: { width: number; height: number }) {
   const lines = (length: number) => Array.from({ length: Math.floor(length / GRID_LINE) }, (_, i) => (i + 1) * GRID_LINE)
   const path = [...lines(width).map((x) => `M${x} 0V${height}`), ...lines(height).map((y) => `M0 ${y}H${width}`)]
   return <path className="map-grid" d={path.join('')} />

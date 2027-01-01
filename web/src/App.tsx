@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 import { Header } from './components/Header.tsx'
-import { Message, usePageTitle } from './components/ui.tsx'
-import { APP_FULL_NAME, APP_NAME } from './config.ts'
+import { Credits, Message, usePageTitle } from './components/ui.tsx'
 import { HabitsPage } from './pages/Habits.tsx'
 import { NextPage } from './pages/Next.tsx'
 import { OpponentPage } from './pages/Opponent.tsx'
@@ -38,7 +37,7 @@ export function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
-      <footer className="footer">{APP_NAME} stands for {APP_FULL_NAME}. Match data: GRID and Cloud9. Location names, agent pictures and icons: valorant-api.com. The pictures and icons belong to Riot Games, which doesn't endorse this app.</footer>
+      <Credits />
     </>
   )
 }

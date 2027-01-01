@@ -1,11 +1,10 @@
 /**
- * Downloads the icon of every smoke and trap, and of the Operator, into src/assets/abilities,
+ * Downloads the icon of every ability, and of the Operator, into src/assets/abilities,
  * so the app never loads them from another site. Run it again when a new agent comes out.
  * It makes them smaller with sips, which only macOS has. The icons belong to Riot Games.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { kindOf } from '../src/lib/abilities.ts'
 import { iconFile } from '../src/lib/names.ts'
 
 const API = 'https://valorant-api.com/v1'
@@ -29,7 +28,7 @@ const icons = agents
   .flatMap(({ displayName, displayIcon }): [string, string][] => {
     const name = displayName.trim().toLowerCase().replace(/[^a-z0-9']+/g, '-')
     const id = RENAMED[name] ?? name
-    return displayIcon && ['smokes', 'traps'].includes(kindOf(id)) ? [[id, displayIcon]] : []
+    return displayIcon ? [[id, displayIcon]] : []
   })
 const operator = weapons.find((w) => w.displayName === 'Operator')
 if (!operator) throw new Error('The weapon list has no Operator.')

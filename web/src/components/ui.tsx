@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { APP_NAME } from '../config.ts'
+import { APP_FULL_NAME, APP_NAME } from '../config.ts'
 import { DataError } from '../data/source.ts'
 
 export function usePageTitle(title: string) {
@@ -75,5 +75,13 @@ export function Notice({ children }: { children: ReactNode }) {
       </span>
       <span>{children}</span>
     </p>
+  )
+}
+
+export function Credits() {
+  return (
+    <footer className="footer">
+      {APP_NAME} stands for {APP_FULL_NAME}. Match data: GRID and Cloud9. Location names, agent pictures and icons: valorant-api.com. The pictures and icons belong to Riot Games, which doesn't endorse this app.
+    </footer>
   )
 }

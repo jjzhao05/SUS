@@ -85,7 +85,7 @@ function weaponTip(entries: OperatorEntry[], map: string, side: Side): Suggestio
     {
       text: `Watch for the Operator at ${place}, ${WINDOWS[busiest]!.label}`,
       evidence: `There in ${share(best.part, best.whole)} with the Operator.`,
-      link: { view: 'operator', side, spot: 1 },
+      link: { view: 'operator', side, where: 'stood', spot: 1 },
       agent: mostCommon(entries.filter((e) => e.positions.some(([, x, y]) => inSpot(spot, [x, y]))).map((e) => e.agent)),
       at: spot.xy,
     },
@@ -99,7 +99,7 @@ function unusual(uses: AbilityUse[], rounds: Round[], map: string, side: Side, l
       const whole = roundsOf(mine, rounds).length
       const [spot] = whole >= PLAN_ROUNDS ? topSpots(roundMarks(mine), PLAYER_SPOT, 1) : []
       if (!spot) return []
-      const others = league.abilityAt({ side, ability, kind: 'all', when: 'all' }, spot)
+      const others = league.abilityAt({ side, ability, kinds: KINDS, when: 'all' }, spot)
       const share = { part: spot.count, whole }
       return others.whole >= LEAGUE_ROUNDS && standsOut(share, others, UNUSUAL) ? [{ ability, agent: mostCommon(mine.map((u) => u.agent)), place: describeSpot(spot.xy, map), mine: share, others }] : []
     })
@@ -150,7 +150,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
       suggestions.push({
         text: `Clear traps near ${traps.place}`,
         evidence: `Placed from there in ${outOf(traps.rounds, traps.whole)} rounds with traps (${percent(traps.rounds, traps.whole)}), most often ${readable(traps.ability)}.`,
-        link: { view: 'abilities', kind: 'traps', side, spot: 1 },
+        link: { view: 'abilities', kinds: ['traps'], side, where: 'stood', spot: 1 },
         agent: traps.agent,
         at: trapped!.spots[0]!.xy,
       })

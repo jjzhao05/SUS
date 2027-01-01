@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { chooseOpponent } from '../components/Header.tsx'
 import { HomeMap } from '../components/HomeMap.tsx'
 import { Picker } from '../components/Picker.tsx'
@@ -30,6 +30,14 @@ export function OpponentPage() {
   const [search, setSearch] = useSearchParams()
   const params = matchChoices(parseParams(search))
   const teams = useResource('teams', loadTeams)
+  const { state } = useLocation()
+  // "Change opponent" on the other pages opens the picker, once it is there and the page has settled.
+  const choose = teams.status === 'ready' && state?.choose === true
+  useEffect(() => {
+    if (!choose) return
+    const wait = requestAnimationFrame(chooseOpponent)
+    return () => cancelAnimationFrame(wait)
+  }, [choose])
   const list = teams.status === 'ready' ? teams.data : NO_TEAMS
   const team = list.find((t) => t.team === params.team) ?? null
   /** Before anyone picks a team, the map shows an example with real matches. */
@@ -250,13 +258,13 @@ function pinTip(type: PinType, { pins }: HomeView, report: ReportParams) {
       return {
         title: `Smokes from ${place}`,
         text: `They used ${count(times, 'smoke')} while standing here.`,
-        link: <Link to={to({ kind: 'smokes' })}>See all smokes</Link>,
+        link: <Link to={to({ kinds: ['smokes'] })}>See all smokes</Link>,
       }
     case 'trap':
       return {
         title: `Traps at ${place}`,
         text: `They placed ${count(times, 'trap')} while standing here.`,
-        link: <Link to={to({ kind: 'traps' })}>See all traps</Link>,
+        link: <Link to={to({ kinds: ['traps'] })}>See all traps</Link>,
       }
     case 'operator':
       return {

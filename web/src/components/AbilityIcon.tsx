@@ -2,9 +2,11 @@ import { iconFile } from '../lib/names.ts'
 
 const icons = import.meta.glob<string>('../assets/abilities/*.png', { eager: true, query: '?url', import: 'default' })
 
-/** The game's own white icon for a smoke, a trap or the Operator. A plain cloud for a smoke that is no longer in the game. */
+export const abilityUrl = (id: string): string | undefined => icons[`../assets/abilities/${iconFile(id)}.png`]
+
+/** The game's own white icon for an ability or the Operator. A plain cloud for a smoke that is no longer in the game. */
 export function AbilityIcon({ id }: { id: string }) {
-  const icon = icons[`../assets/abilities/${iconFile(id)}.png`]
+  const icon = abilityUrl(id)
   return icon ? (
     <img className="ability-icon" src={icon} alt="" />
   ) : (

@@ -1,7 +1,7 @@
-import type { AbilityUse, Habits, OperatorEntry, Round, Series } from '../data/types.ts'
+import type { AbilityUse, Habits, Round, Series } from '../data/types.ts'
 import { KINDS, kindOf, type Kind } from './abilities.ts'
 import { readable } from './names.ts'
-import type { MatchWindow, ReportParams, SideFilter } from './params.ts'
+import type { MatchWindow, SideFilter } from './params.ts'
 
 export interface MapCount {
   map: string
@@ -80,7 +80,8 @@ export interface Option {
   count: number
 }
 
-function options<T>(entries: T[], value: (entry: T) => string, label: (value: string) => string): Option[] {
+/** Every value with how often it comes up, most often first. */
+export function options<T>(entries: T[], value: (entry: T) => string, label: (value: string) => string): Option[] {
   const counts = new Map<string, number>()
   for (const entry of entries) counts.set(value(entry), (counts.get(value(entry)) ?? 0) + 1)
   return [...counts]
@@ -108,51 +109,8 @@ export function playerLabels(habits: Habits): (id: string) => string {
   }
 }
 
-export interface Narrowed<T> {
-  entries: T[]
-  players: Option[]
-  agents: Option[]
-  abilities: Option[]
-  /** The filters that still apply. A choice that no longer exists becomes null, meaning "All". */
-  player: string | null
-  agent: string | null
-  ability: string | null
-}
-
-type Choice = Pick<ReportParams, 'player' | 'agent' | 'ability'>
-
-/** Applies player, then agent, then ability. Each list only offers what the earlier choices leave. */
-function narrow<T extends AbilityUse | OperatorEntry>(
-  entries: T[],
-  choice: Choice,
-  playerLabel: (id: string) => string,
-  abilityOf: ((entry: T) => string) | null,
-): Narrowed<T> {
-  const keep = (wanted: string | null, from: Option[]) => (from.some((o) => o.value === wanted) ? wanted : null)
-
-  const players = options(entries, (e) => e.player, playerLabel)
-  const player = keep(choice.player, players)
-  const byPlayer = player === null ? entries : entries.filter((e) => e.player === player)
-
-  const agents = options(byPlayer, (e) => e.agent, readable)
-  const agent = keep(choice.agent, agents)
-  const byAgent = agent === null ? byPlayer : byPlayer.filter((e) => e.agent === agent)
-
-  const abilities = abilityOf ? options(byAgent, abilityOf, readable) : []
-  const ability = keep(choice.ability, abilities)
-  const byAbility = ability === null || !abilityOf ? byAgent : byAgent.filter((e) => abilityOf(e) === ability)
-
-  return { entries: byAbility, players, agents, abilities, player, agent, ability }
-}
-
 /** The kinds of ability in these uses, in the order coaches want them. */
 export const kindsIn = (entries: AbilityUse[]): Kind[] => {
   const found = new Set(entries.map((e) => kindOf(e.ability)))
   return KINDS.filter((k) => found.has(k))
 }
-
-export const narrowAbilities = (entries: AbilityUse[], choice: Choice, playerLabel: (id: string) => string) =>
-  narrow(entries, choice, playerLabel, (e) => e.ability)
-
-export const narrowOperators = (entries: OperatorEntry[], choice: Choice, playerLabel: (id: string) => string) =>
-  narrow(entries, choice, playerLabel, null)

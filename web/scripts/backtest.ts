@@ -21,7 +21,7 @@ for (const name of await readdir(new URL('habits/', folder))) {
     if (!leagues.has(map)) leagues.set(map, await json<LeagueFile>(`league/${map}.json`))
     const league = openLeague(leagues.get(map)!, habits.team)
     for (const { side, kind, spot, latest } of found.results) {
-      const others = rate(league.abilityAt({ side, kind, ability: null, when: 'all' }, spot))
+      const others = rate(league.abilityAt({ side, kinds: [kind], ability: null, when: 'all' }, spot))
       for (const key of [`${side} ${kind}`, 'all']) {
         const t = totals.get(key) ?? { checks: 0, rounds: 0, there: 0, expected: 0, beat: 0 }
         t.checks++

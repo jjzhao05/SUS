@@ -242,3 +242,84 @@ export function tagPositions(circles: { x: number; y: number; reach: number }[],
     return best
   })
 }
+
+export interface Circle {
+  x: number
+  y: number
+  radius: number
+}
+
+export const touches = (rect: Rect, { x, y, radius }: Circle) =>
+  Math.hypot(Math.max(rect.x - x, 0, x - rect.x - rect.width), Math.max(rect.y - y, 0, y - rect.y - rect.height)) < radius
+
+/** Places around a point, closest first. */
+function* around(x: number, y: number, reach: number, angles: number) {
+  yield { x, y, away: 0 }
+  for (let away = 3; away <= reach; away += 3) {
+    for (let i = 0; i < angles; i++) {
+      const angle = (i * 2 * Math.PI) / angles
+      yield { x: x + away * Math.cos(angle), y: y + away * Math.sin(angle), away }
+    }
+  }
+}
+
+interface Around {
+  /** Text and buttons that are already there. */
+  taken: Rect[]
+  badges: Circle[]
+  area: Size
+  /** How much of a rectangle is floor, from 0 to 1. */
+  floor: (rect: Rect) => number
+}
+
+/** For a map that zooms, so it has to be quick: every letter steps aside for the badges and buttons, and stays on the floor if it can. */
+export function placeLetters(letters: { name: string; x: number; y: number }[], size: number, reach: number, { taken, badges, area, floor }: Around): Label[] {
+  const put = [...taken]
+  const [width, height] = [size * 0.72, size]
+  return letters.flatMap((letter): Label[] => {
+    // Off the screen.
+    if (letter.x < 0 || letter.y < 0 || letter.x > area.width || letter.y > area.height) return []
+    let fallback: Label | null = null
+    for (const { x, y, away } of around(letter.x, letter.y, reach, 16)) {
+      const label = { x: x - width / 2, y: y - height / 2, width, height, lines: [letter.name] }
+      if (put.some((p) => overlap(p, label) > 0)) continue
+      if (badges.some((b) => touches(label, { ...b, radius: b.radius + 2 }))) continue
+      if (away === 0 || floor(label) === 1) {
+        put.push(label)
+        return [label]
+      }
+      fallback ??= label
+    }
+    if (fallback) put.push(fallback)
+    return fallback ? [fallback] : []
+  })
+}
+
+const NAME_REACH = 54
+
+/** Names go to the closest free place. A name without one is left out. */
+export function placeNames(places: { name: string; x: number; y: number }[], style: LabelStyle, { taken, badges, area, floor }: Around): Label[] {
+  const put = [...taken]
+  return places.flatMap((place): Label[] => {
+    if (place.x < 0 || place.y < 0 || place.x > area.width || place.y > area.height) return []
+    const words = place.name.split(' ')
+    const wraps = [[place.name], ...words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')])]
+    let best: Label | null = null
+    let bestCost = Infinity
+    for (const lines of wraps) {
+      const width = Math.ceil(Math.max(...lines.map(style.measure))) + 2 * style.padX
+      const height = lines.length * style.lineHeight + 2 * style.padY
+      const extra = lines.length > 1 ? 6 : 0
+      for (const { x, y, away } of around(place.x, place.y, NAME_REACH, 24)) {
+        if (away + extra >= bestCost) break
+        const label = { x: x - width / 2, y: y - height / 2, width, height, lines }
+        if (label.x < 2 || label.y < 2 || label.x + width > area.width - 2 || label.y + height > area.height - 2) continue
+        if (put.some((p) => overlap(p, label, 2) > 0) || badges.some((b) => touches(label, { ...b, radius: b.radius + 2 }))) continue
+        const cost = away + extra + 30 * (1 - floor(label))
+        if (cost < bestCost) [best, bestCost] = [label, cost]
+      }
+    }
+    if (best) put.push(best)
+    return best ? [best] : []
+  })
+}

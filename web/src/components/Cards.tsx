@@ -174,7 +174,7 @@ export function Timeline({ uses }: { uses: AbilityUse[] }) {
   return (
     <section className="card" aria-labelledby="timeline-title">
       <h2 id="timeline-title" className="card-title">
-        When they use it
+        Uses by time, before the plant
       </h2>
       <ol className="timeline">
         {bars.map((n, i) => (
@@ -182,12 +182,12 @@ export function Timeline({ uses }: { uses: AbilityUse[] }) {
             <span className="visually-hidden">
               {name(i)}: {count(n, 'use')}
             </span>
-            <span aria-hidden="true">{n > 0 && n}</span>
-            <i style={{ height: `${(n / most) * 100}%` }} />
             <small aria-hidden="true">
               {i * BAR_SECONDS}
               {i === bars.length - 1 ? 's+' : 's'}
             </small>
+            <i style={{ width: `${(n / most) * 100}%` }} />
+            <span aria-hidden="true">{n > 0 && n}</span>
           </li>
         ))}
       </ol>

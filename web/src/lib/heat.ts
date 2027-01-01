@@ -34,8 +34,11 @@ export function heatField(marks: Mark[], screen: Screen, step: number, spread: n
     if (known) known.push(xy)
     else byUnit.set(unit, [xy])
   }
+  const best = new Map<number, number>()
   for (const places of byUnit.values()) {
-    const best = new Map<number, number>()
+    // Most units have a single place, and then there is nothing to compare.
+    const alone = places.length === 1
+    best.clear()
     for (const xy of places) {
       const { x, y } = screen.toScreen(xy)
       const cx = Math.floor(x / step)
@@ -44,7 +47,8 @@ export function heatField(marks: Mark[], screen: Screen, step: number, spread: n
         for (let iy = Math.max(0, cy - reach); iy <= Math.min(ny - 1, cy + reach); iy++) {
           const weight = weights[Math.abs(ix - cx)]! * weights[Math.abs(iy - cy)]!
           const i = iy * nx + ix
-          if (weight > (best.get(i) ?? 0)) best.set(i, weight)
+          if (alone) values[i]! += weight
+          else if (weight > (best.get(i) ?? 0)) best.set(i, weight)
         }
       }
     }
@@ -60,13 +64,17 @@ export function countNear(marks: Mark[], at: XY, radius: number): number {
 
 export type Color = [r: number, g: number, b: number]
 
+/** A color between the quietest, 0, and the busiest, 1. */
+export function rampColor(share: number, ramp: Color[]): Color {
+  const at = Math.min(1, Math.max(0, share)) * (ramp.length - 1)
+  const from = ramp[Math.floor(at)]!
+  const to = ramp[Math.ceil(at)]!
+  return from.map((v, i) => Math.round(v + (to[i]! - v) * (at % 1))) as Color
+}
+
 /** Color and opacity for a share of the busiest place, from 0 to 1. Quiet places fade out. */
 export function heatColor(share: number, ramp: Color[]): [r: number, g: number, b: number, alpha: number] {
   // Lifts the quieter places, so one busy spot doesn't hide the rest.
   const level = Math.min(1, Math.max(0, share)) ** 0.6
-  const at = level * (ramp.length - 1)
-  const from = ramp[Math.floor(at)]!
-  const to = ramp[Math.ceil(at)]!
-  const mix = (i: 0 | 1 | 2) => Math.round(from[i] + (to[i] - from[i]) * (at % 1))
-  return [mix(0), mix(1), mix(2), Math.min(1, Math.max(0, (level - 0.08) / 0.3)) * 0.95]
+  return [...rampColor(level, ramp), Math.min(1, Math.max(0, (level - 0.08) / 0.3)) * 0.95]
 }

@@ -3,7 +3,7 @@
 Scouting reports for VALORANT coaches, for Category 1 of the hackathon. It combines both blueprints: utility placement and the Operator profiler.
 
 1. **Opponent:** pick a team, a map and how many matches to use. The map behind the form shows that team's real matches: scrolling moves from their habits to the site odds, a past round and the game plan. Before you pick a team it shows Cloud9 on Haven as an example.
-2. **Habits:** maps of where they use abilities, the Operator and the Odin, with traps first. The rounds behind the numbers are listed at the bottom.
+2. **Habits:** a map you can zoom, with the exact spots they repeat for abilities and the Operator, and a timeline of when. Click a spot to see every use, the score at the time and the rounds. The Odin and other filters are under "More", and the other cards and the round list under "More details".
 3. **What's next:** which site they usually attack, early abilities that hint at it, how often they switch sites, and how often the model is right.
 4. **Replay:** plays one of their past attack rounds, with the model's odds for each site, the reasons when the odds jump, and where they really went.
 5. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It shows what sets the team apart from all others, and whether their habits held in their latest match. It prints on two pages.
@@ -13,13 +13,13 @@ What each view answers:
 | Question | Where |
 | --- | --- |
 | Where do they put their traps before the round? | Habits, Traps, Setup |
-| What happens in rounds with traps in that spot? | Click a top spot |
-| Where does their Operator hold, and when? | Habits, Operator, "When they're there" |
-| Does the Operator move between players? | Habits, Operator, "Operator by match" |
+| When do they use it, and at what score? | Habits, click a spot |
+| Where does their Operator hold, and when? | Habits, Operator, More details, "When they're there" |
+| Does the Operator move between players? | Habits, Operator, More details, "Operator by match" |
 | Is this normal, or just them? | "Other teams" next to every top spot |
-| Does their Operator play forward? | Habits, Operator, Defense, "Plays forward" |
+| Does their Operator play forward? | Habits, Operator, Defense, More details, "Plays forward" |
 | Do these habits last? | Game plan, "Did it hold in their last match?" |
-| Which rounds is this based on? | "Rounds" at the bottom of Habits |
+| Which rounds is this based on? | Habits, More details, "Rounds" |
 | Where are they weakest? | Game plan |
 | Which site will they attack? | What's next |
 | What gives it away early? | What's next, "Early signs" |
@@ -86,7 +86,7 @@ The folder only has files made by our own scripts. The organizers allow showing 
 | `npm run league` | Joins all teams, to compare one with the rest |
 | `npm run backtest` | Checks for every team whether earlier habits came back in the next match |
 | `node scripts/get-agents.ts` | Downloads the agent pictures again, for new agents (macOS) |
-| `node scripts/get-abilities.ts` | Downloads the smoke, trap and Operator icons again, for new agents (macOS) |
+| `node scripts/get-abilities.ts` | Downloads the ability and Operator icons again, for new agents (macOS) |
 | `npm run demo` | Builds the online demo into `data/demo/` |
 | `npm test` | Runs the tests |
 | `npm run typecheck` | Checks types |
@@ -121,7 +121,10 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 ## How the numbers work
 
 - **When:** Setup is before the round starts. Players move their traps around while they wait, so only the last ones each player placed count.
-- **Positions:** always where the player stood. The match data doesn't say where an ability landed, so the app doesn't guess.
+- **Positions:** where the player stood. They are worked out between two recorded moments, so they are less exact while a player moves. Only smokes and walls have an estimate of where they landed. The exact spots for smokes and the "Landed" view use it, and the page says it is an estimate.
+- **Exact spots:** the same ability, cast from within 30 cm (1 meter for the Operator). Abilities with a direction must also face within 2 degrees and aim within 3 degrees as high. A badge needs 3 rounds. Smokes are grouped by where they landed instead. Zoomed out, uses of the same ability within 8 meters, or 16 at the same location name, are added up.
+- **Usual time:** the middle half of the uses. Over more than 30 seconds, it says "No set time".
+- **By score:** the score comes from the earlier rounds of the same match. If a round is missing from the data, the score is unknown.
 - **Weapon positions:** from the start of the round to the plant, for players who started the round with the weapon. Hits and kills cover the whole round.
 - **When they're there:** out of the rounds in which someone with the weapon was alive in that part of the round, how many had them at that spot.
 - **Other teams:** the same spot, side and ability, for every other team in the data on that map. The share is out of rounds in which the ability was used at all, so teams with other agents don't lower it. It includes all their matches and patches.
@@ -131,7 +134,7 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **Usual:** all rounds of the same team, map, side and matches.
 - **Game plan:** a site is only suggested with at least 5 rounds and a 10 point difference. An ability is only named when losses and wins differ by 2.6 standard errors. It shows that the two go together, not that one causes the other. The limits are in `src/config.ts`.
 - **Last 5:** the five most recent matches in which the team played that map.
-- **Top spots:** the busiest circles on the map that don't overlap. Each round counts once per spot. Each is named after the closest location name in the game.
+- **Top spots in the game plan:** the busiest 10 meter circles on the map that don't overlap. Each round counts once per spot. Each is named after the closest location name in the game.
 - **Heatmap:** each use spreads out as a soft dot, and colors compare every place with the busiest one. Point at the map to count what is within 500 units.
 - **Operator heatmap:** each player counts once per round in the same place. The spot list counts each round once per spot.
 - **Operator hits:** only shots that hit someone, with a line from the shooter to that player. A few hits with a recorded position far off the map are left out. The data has no misses. The Odin only shows kills.
@@ -150,7 +153,7 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **What defenders knew:** shows what the model had. "Everyone", with all ten players and the spike, is the view the replay starts in. Here, attackers only where they last traded damage, about where smokes and walls landed, and the names of other abilities without a place. Real defenders also hear and see players, which the data doesn't have. Gray faces are old sightings, not where someone is now. When the odds stop, everyone is shown.
 - **Early call:** one site is at 80% or more while at least half of the living attackers are still over 40 m from it. In test matches the model was right in 64% of those moments, against 42% for the map's usual site. About 1 in 5 rounds has one.
 - **Fair test or not:** each replay says whether the model learned from that round. Only rounds it never saw show how good it is.
-- **Only recorded data:** the export also has landing estimates for some abilities. Only the replays and What's next use them, and label them as estimates. The app can show which way the player aimed, for abilities that go that way.
+- **Only recorded data:** the export also has landing estimates for some abilities. Habits, the replays and What's next use them, and label them as estimates. The app can show which way the player aimed, for abilities that go that way.
 
 ## Data sources
 

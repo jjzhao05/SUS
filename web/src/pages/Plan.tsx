@@ -161,7 +161,7 @@ function Sheet({ habits, map, info, shapes, params }: SheetProps) {
                   </thead>
                   <tbody>
                     {check.results.map(({ side, kind, spot, before, latest }) => {
-                      const others = league?.abilityAt({ side, kind, ability: null, when: 'all' }, spot)
+                      const others = league?.abilityAt({ side, kinds: [kind], ability: null, when: 'all' }, spot)
                       return (
                         <tr key={side + kind}>
                           <th scope="row">
@@ -261,7 +261,7 @@ function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
                 <tr key={u.ability}>
                   <th scope="row">
                     <AgentPicture agent={u.agent} size={28} />
-                    <Link to={link({ side, kind: kindOf(u.ability), ability: u.ability, spot: 1 })}>{readable(u.ability)}</Link>{' '}
+                    <Link to={link({ side, kinds: [kindOf(u.ability)], ability: u.ability, where: 'stood', spot: 1 })}>{readable(u.ability)}</Link>{' '}
                     <span className="muted">{u.place}</span>
                   </th>
                   <td>
@@ -326,7 +326,7 @@ function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
           {kinds.map((k) => (
             <tr key={k.kind}>
               <th scope="row">
-                <Link to={link({ side, kind: k.kind, spot: 1 })}>{KIND_LABEL[k.kind]}</Link>
+                <Link to={link({ side, kinds: [k.kind], where: 'stood', spot: 1 })}>{KIND_LABEL[k.kind]}</Link>
               </th>
               <td>
                 {k.place}{' '}

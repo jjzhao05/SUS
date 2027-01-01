@@ -134,11 +134,26 @@ describe('game plan', () => {
 
 describe('links to the new filters', () => {
   it('survive a round trip, and only keep what the view uses', () => {
-    const weapon = { ...DEFAULTS, team: '1', view: 'odin' as const, time: '0-20' as const, patch: '11.00', comp: 'jett_kay/o_omen', spot: 2, hits: true }
+    const weapon = { ...DEFAULTS, team: '1', view: 'odin' as const, time: { from: 0, to: 20 }, patch: '11.00', comp: 'jett_kay/o_omen', where: 'stood' as const, spot: 2, hits: true }
     expect(parseParams(new URLSearchParams(toSearch(weapon)))).toEqual(weapon)
-    const ability = { ...DEFAULTS, kind: 'traps' as const, when: 'before' as const, spot: 1 }
+    const ability = { ...DEFAULTS, kinds: ['traps' as const], when: 'before' as const, where: 'stood' as const, spot: 1 }
     expect(parseParams(new URLSearchParams(toSearch(ability)))).toEqual(ability)
-    expect(parseParams(new URLSearchParams('kind=x&when=y&time=z&spot=9'))).toEqual(DEFAULTS)
+    const exact = { ...DEFAULTS, kinds: ['traps' as const, 'recon' as const], players: ['7', '9'], where: 'landed' as const, time: { from: -Infinity, to: 15 } }
+    expect(parseParams(new URLSearchParams(toSearch(exact)))).toEqual(exact)
+    const nobody = { ...DEFAULTS, kinds: [], players: [], where: 'exact' as const, spot: 1, time: { from: 100, to: Infinity } }
+    expect(parseParams(new URLSearchParams(toSearch(nobody)))).toEqual(nobody)
+    expect(parseParams(new URLSearchParams('kind=x&when=y&time=z&spot=9&where=q'))).toEqual(DEFAULTS)
+  })
+  it('still understands links from before', () => {
+    const old = (search: string) => parseParams(new URLSearchParams(search))
+    expect(old('view=abilities&kind=smokes&player=12')).toMatchObject({ kinds: ['smokes'], players: ['12'], where: 'exact' })
+    expect(old('kind=all').kinds).toHaveLength(6)
+    expect(['0-20', '20-40', '40+'].map((time) => old(`view=operator&time=${time}`).time)).toEqual([
+      { from: 0, to: 20 }, { from: 20, to: 40 }, { from: 40, to: Infinity },
+    ])
+    expect(old('matches=5').matches).toBe('5')
+    // A numbered spot is a circle on the heatmap.
+    expect(old('kind=traps&spot=1').where).toBe('stood')
   })
 })
 
@@ -155,16 +170,16 @@ describe('comparing with other teams', () => {
     ground: { step: 500, cells: [[0, 0, 0], [18, 0, 1]] },
   }
   const league = openLeague(file, '1')
-  const query = { side: 'defense' as const, ability: null, kind: 'traps' as const, when: 'all' as const }
+  const query = { side: 'defense' as const, ability: null, kinds: ['traps' as const], when: 'all' as const }
   it('counts rounds of other teams on the same side, out of rounds with that ability', () => {
     expect(league.abilityAt(query, spot)).toEqual({ part: 1, whole: 2 })
     expect(league.abilityAt({ ...query, when: 'before' }, spot)).toEqual({ part: 1, whole: 1 })
     expect(league.abilityAt({ ...query, side: 'both' }, spot)).toEqual({ part: 2, whole: 3 })
-    expect(league.abilityAt({ ...query, kind: 'all', ability: 'paranoia' }, spot)).toEqual({ part: 1, whole: 1 })
+    expect(league.abilityAt({ ...query, kinds: [], ability: 'paranoia' }, spot)).toEqual({ part: 1, whole: 1 })
   })
   it('compares weapons and sites', () => {
-    expect(league.weaponAt('operator', 'defense', 'all', spot)).toEqual({ part: 1, whole: 2 })
-    expect(league.weaponAt('operator', 'defense', '20-40', spot)).toEqual({ part: 0, whole: 1 })
+    expect(league.weaponAt('operator', 'defense', null, spot)).toEqual({ part: 1, whole: 2 })
+    expect(league.weaponAt('operator', 'defense', { from: 20, to: 40 }, spot)).toEqual({ part: 0, whole: 1 })
     expect(league.weaponForward('operator')).toEqual({ part: 2, whole: 2 })
     expect(league.sites('defense', 'A')).toEqual({ attacked: { part: 2, whole: 2 }, won: { part: 1, whole: 2 } })
   })
