@@ -3,10 +3,29 @@ import { APP_NAME } from '../config.ts'
 import { matchChoices, parseParams, toSearch } from '../lib/params.ts'
 import { STEPS } from '../steps.ts'
 
+/** Goes to the form on the home page and puts the cursor in its first field. */
+export function chooseOpponent() {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' })
+  document.querySelector<HTMLInputElement>('.dock input')?.focus({ preventScroll: true })
+}
+
 export function Header() {
   const { pathname, search } = useLocation()
   const choices = matchChoices(parseParams(new URLSearchParams(search)))
   const keep = choices.team ? toSearch(choices) : ''
+  if (pathname === '/') {
+    return (
+      <header className="header header-home">
+        <Link className="brand" to="/" onClick={() => window.scrollTo(0, 0)}>
+          {APP_NAME}
+        </Link>
+        <button type="button" className="text-button" onClick={chooseOpponent}>
+          Choose an opponent
+        </button>
+      </header>
+    )
+  }
   return (
     <header className="header">
       <Link className="brand" to="/">

@@ -1,5 +1,5 @@
-/** The hackathon's own teams, for scouting themselves. */
-export const OUR_TEAMS = ['Cloud9', 'Cloud9 GC']
+/** What the home page shows before anyone picks a team. */
+export const EXAMPLE = { team: 'Cloud9', map: 'haven' }
 
 /** Working name. To rename the app, change both of these and the <title> in index.html. */
 export const APP_NAME = 'S.U.S.'
@@ -11,6 +11,8 @@ export const APP_FULL_NAME = 'Site Under Siege'
 export const HEAT_STEP = 60
 /** How far one use or position spreads on the heatmap, and how far from the pointer still counts as "here". */
 export const PLAYER_HEAT = { spread: 260, reach: 500 }
+/** The home page's heatmap is drawn larger and softer. */
+export const HOME_HEAT = { step: 120, spread: 360 }
 /** Length of the line that shows which way a player faced. */
 export const FACING_LENGTH = 700
 /** Every map lies within this distance of the origin. A few recorded positions are far outside it, which is an error. */

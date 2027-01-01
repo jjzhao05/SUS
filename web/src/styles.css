@@ -10,6 +10,8 @@
   --muted: #9fabb8;
   --accent: #5ab4f0;
   --accent-soft: #223c52;
+  /* A lighter accent, for the home page. */
+  --sky: #7cc4f5;
   --on-accent: #0e1116;
   --sans: 'Inter', system-ui, sans-serif;
 
@@ -526,102 +528,427 @@ h1 {
   accent-color: var(--accent);
 }
 
-/* Opponent page */
+/* Opponent page: a map that stays behind the text, drawn by HomeMap.tsx */
 
-.page-opponent {
-  max-width: 1100px;
+.home {
+  --deep: #0b1520;
+  --soft: #c3ceda;
+  --edge: #3a4654;
+  --view: max(560px, 100svh);
+  background: #0c1826;
+  font-size: 16px;
 }
-.hero {
-  max-width: 680px;
-  padding: 28px 0 32px;
-}
-.hero h1 {
-  font-size: clamp(28px, 4vw, 38px);
-  text-wrap: balance;
-}
-.hero .lead {
-  margin-top: 10px;
-  font-size: 17px;
-}
-.next-match {
-  display: grid;
-  gap: 18px;
-}
-.next-fields {
-  display: grid;
-  grid-template-columns: 1.3fr 1.2fr 1fr 0.8fr;
-  gap: 16px;
-}
-.next-result {
-  display: flex;
+.header-home {
+  position: sticky;
+  z-index: 6;
+  top: 0;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  min-height: 76px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
+  height: 56px;
+  padding: 0 24px;
+  background: var(--page);
 }
-.self-scout {
+.header-home .brand {
+  padding: 0;
+  font-weight: 700;
+}
+.header-home .text-button,
+.dock .text-button {
+  min-height: 44px;
+  padding: 0;
+  color: var(--sky);
+  font-size: 15px;
+}
+.home-track {
+  position: relative;
+  margin-top: -56px;
+}
+.home-stage {
+  position: sticky;
+  top: 0;
+  height: var(--view);
+  overflow: hidden;
+}
+.home-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.home-pins {
+  isolation: isolate;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* HomeMap.tsx moves these to their place on the map. */
+.home-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+}
+/* The exact spot, and the line to its label. */
+.home-pin::before {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--deep);
+  border-radius: 50%;
+  background: var(--text);
+  content: '';
+}
+.home-pin > i {
+  position: absolute;
+  top: var(--line-top, 0);
+  left: -1px;
+  width: 2px;
+  height: var(--line, 0);
+  background: var(--text);
+}
+.home-pin button {
+  position: absolute;
+  top: var(--label, -82px);
+  left: var(--shift, 0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 9px;
+  border: 2px solid var(--text);
+  border-radius: 6px;
+  background: var(--deep);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+.home-pin[data-open] button {
+  background: var(--text);
+  color: var(--deep);
+}
+.home-pin button:hover {
+  background: var(--sky);
+  color: var(--deep);
+}
+.ability-icon {
+  flex: none;
+  width: auto;
+  max-width: 44px;
+  height: 24px;
+  object-fit: contain;
+}
+svg.ability-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+/* The icons are white. On a light label they turn dark, like the text. */
+.home-pin[data-open] img,
+.home-pin button:hover img {
+  filter: brightness(0);
+}
+.home-pin-short {
+  display: none;
+}
+.home-tip {
+  position: absolute;
+  top: var(--tip-top, 0);
+  left: var(--tip, -104px);
+  width: 208px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--deep);
+  font-size: 14px;
+  line-height: 1.4;
+  text-wrap: pretty;
+  pointer-events: auto;
+}
+.home-tip b {
+  display: block;
+  font-size: 15px;
+}
+.home-tip span {
+  display: block;
+}
+.home-tip a {
+  display: inline-block;
+  padding: 8px 0 2px;
+  color: #0a5c93;
+  font-weight: 600;
+}
+
+/* The text scrolls over the map. Clicks between the boxes reach the map's labels. */
+.home-content {
+  position: relative;
+  margin-top: calc(-1 * var(--view));
+  pointer-events: none;
+}
+.home-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: var(--view);
+  padding: 112px 24px 24px;
+}
+.home h1 {
+  max-width: 9.2em;
+  font-size: clamp(36px, min(4.4vw, 8.2svh), 72px);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.home-lead {
+  max-width: 420px;
+  margin-top: 16px;
+  color: var(--soft);
+  font-size: 18px;
+  text-wrap: pretty;
+}
+.home-shown {
+  min-height: 23px;
+  margin-top: 14px;
+  color: var(--soft);
+  font-size: 15px;
+  text-wrap: balance;
+}
+.home-shown b {
+  color: #fff;
+}
+.dock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--card);
+  pointer-events: auto;
+}
+.dock-fields {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1.1fr 1fr auto;
+  align-items: end;
+  gap: 14px;
+}
+.dock .field > label {
+  color: var(--soft);
+  font-size: 14px;
+}
+.dock .picker input {
+  height: 48px;
+  padding-left: 14px;
+  border-color: var(--edge);
+  background-color: #12171d;
+  font-size: 16px;
+}
+.dock .picker input:hover:not(:disabled) {
+  border-color: var(--sky);
+}
+.dock .picker input::placeholder {
+  color: var(--text);
+  font-weight: 600;
+}
+/* The form sits at the bottom of the screen, so its lists open upwards. */
+.dock .picker-menu {
+  top: auto;
+  bottom: 52px;
+  margin: 0;
+}
+.dock-fields > .button {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  padding: 0 22px;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.dock-fields > .button:disabled {
+  background: var(--line);
+}
+.dock-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 24px;
+  color: var(--soft);
+  font-size: 15px;
+}
+.dock-foot:empty {
+  display: none;
+}
+.dock-foot > div {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 14px;
+  gap: 0 16px;
 }
-.recent {
-  margin-top: 32px;
-}
-.recent-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.recent ul {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-.recent .card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 18px;
-  color: inherit;
-  text-decoration: none;
-}
-.recent .card:hover {
-  border-color: var(--muted);
-}
-.recent .card span:first-child .muted {
-  display: block;
-}
-.recent .card > .muted {
-  flex: none;
-}
-.how {
-  margin-top: 40px;
-}
-.how ol {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 24px;
-  margin-top: 12px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-}
-.how-number {
-  color: var(--accent);
-  font-weight: 600;
-}
-.how h3 {
-  margin: 2px 0 4px;
-  font-size: 15px;
-  font-weight: 600;
-}
-.how p {
+.dock .dock-clear {
   color: var(--muted);
+  font-weight: 400;
+}
+/* The same edges as the header. */
+.home-stops {
+  padding: 0 24px;
+}
+/* Each box comes in, holds still for one screen of scrolling, and leaves before the next one. */
+.home-stop {
+  height: calc(2 * var(--view));
+}
+.home-stop + .home-stop {
+  margin-top: calc(0.5 * var(--view));
+}
+.home-stop:first-child {
+  margin-top: calc(0.25 * var(--view));
+}
+.home-hold {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  height: var(--view);
+  /* Keeps the box in the middle of the part below the header. */
+  padding-top: 56px;
+}
+.home-panel {
+  width: min(480px, 42vw);
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  pointer-events: auto;
+  transition: opacity 0.3s;
+}
+[data-shown='false'] .home-panel {
+  opacity: 0;
+}
+.home-panel h2 {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.home-panel p {
+  margin-top: 14px;
+  color: var(--soft);
+  text-wrap: balance;
+}
+.home-panel .home-expect {
+  margin-top: 20px;
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.home-expect span {
+  color: var(--sky);
+}
+.home-panel .home-note {
+  font-size: 15px;
+}
+.home-expect + .home-note {
+  margin-top: 4px;
+}
+/* The same colors as the heat on the map. */
+.home-heat {
+  height: 12px;
+  margin-top: 20px;
+  background: linear-gradient(to right, var(--heat-1), var(--heat-2), var(--heat-3), var(--heat-4), var(--heat-5));
+}
+.home-heat-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--soft);
   font-size: 14px;
+}
+.home-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 20px;
+  font-size: 15px;
+}
+.home-key li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-key i {
+  width: 14px;
+  height: 14px;
+  background: var(--sky);
+}
+.home-key [data-key='attack'] {
+  background: var(--map-coral);
+}
+.home-panel[data-paper] {
+  border-color: #fff;
+  border-radius: 2px;
+  background: #fff;
+  color: var(--deep);
+}
+.home-panel[data-paper] p {
+  color: var(--edge);
+}
+.home-panel ol {
+  margin-top: 18px;
+  border-top: 2px solid var(--deep);
+}
+.home-panel ol li {
+  display: flex;
+  gap: 14px;
+  padding: 11px 0;
+  border-bottom: 1px solid #c9d1da;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.home-end {
+  position: relative;
+  padding: 72px 24px;
+  background: var(--accent);
+  color: var(--deep);
+}
+.home-end > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.home-end h2 {
+  font-size: clamp(32px, 4vw, 52px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+.home-end button {
+  min-height: 52px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--deep);
+  color: #fff;
+  font-weight: 700;
+}
+.home-end button:focus-visible {
+  outline-color: var(--deep);
 }
 
 /* Habits page */
@@ -1753,19 +2080,22 @@ textarea {
 }
 
 @media (max-width: 1100px) {
-  .next-fields {
-    grid-template-columns: 1fr 1fr;
-  }
   .report {
     grid-template-columns: minmax(0, 1fr) 320px;
   }
-  .how ol {
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+@media (max-width: 1000px) {
+  .dock-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .dock-fields > .button {
+    grid-column: 1 / -1;
   }
 }
 
 @media (max-width: 860px) {
-  .header {
+  .header:not(.header-home) {
     flex-direction: column;
     align-items: stretch;
     padding: 10px 16px 0;
@@ -1787,11 +2117,52 @@ textarea {
   }
 }
 
+/* HomeMap.tsx has the same width, for the map. */
+@media (max-width: 820px) {
+  .home-hero {
+    min-height: max(var(--view), 905px);
+    padding: 76px 24px 14px;
+  }
+  .home h1 {
+    max-width: none;
+    font-size: 33px;
+  }
+  .home-lead {
+    font-size: 15px;
+  }
+  .dock {
+    padding: 14px;
+  }
+  .dock-fields {
+    gap: 10px;
+  }
+  .dock-recent {
+    display: none !important;
+  }
+  .home-pin-long {
+    display: none;
+  }
+  .home-pin-short {
+    display: inline;
+  }
+  .home-hold {
+    align-items: flex-end;
+    padding-bottom: 16px;
+  }
+  .home-panel {
+    width: 100%;
+    padding: 22px;
+  }
+  .home-panel h2 {
+    font-size: min(24px, 6vw);
+  }
+}
+
 @media (max-width: 600px) {
   .page {
     padding: 20px 12px 40px;
   }
-  .header {
+  .header:not(.header-home) {
     padding: 10px 4px 0;
   }
   .step {
@@ -1821,11 +2192,6 @@ textarea {
   .check-card tbody th {
     white-space: normal;
   }
-  .next-fields,
-  .recent ul {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .next-result,
   .page-head {
     flex-direction: column;
     align-items: stretch;
