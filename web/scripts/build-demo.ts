@@ -29,7 +29,7 @@ for (const file of files) {
   const content = JSON.parse(await readFile(new URL(file, from), 'utf8').catch(() => {
     throw new Error(`${file} is missing. See web/README.md.`)
   }))
-  // Replays and What's next only use the landing estimates of attackers.
+  // Replays and Sites only use the landing estimates of attackers.
   if (file.startsWith('habits/')) for (const use of content.abilities) if (use.side !== 'attack' || !use.landing_estimate_xy) delete use.landing_estimate_xy
   const packed = gzipSync(JSON.stringify(content), { level: 9 })
   size += packed.length

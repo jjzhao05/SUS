@@ -18,7 +18,7 @@ import { matchChoices, parseParams, toSearch, type ReportParams } from '../lib/p
 import { lineup, sidePlan, type SidePlan } from '../lib/plan.ts'
 import { describeSpot } from '../lib/spots.ts'
 import { outOf, percent } from '../lib/stats.ts'
-import { loadMapFiles } from './Habits.tsx'
+import { loadMapFiles } from '../components/Report.tsx'
 
 export function PlanPage() {
   const [search] = useSearchParams()

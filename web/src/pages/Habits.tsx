@@ -1,31 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { Carriers, Forward, HoldTimes, Outcome, RoundList, Timeline, Together, TopSpots } from '../components/Cards.tsx'
 import { Segments } from '../components/Choices.tsx'
-import { Grip } from '../components/Grip.tsx'
 import { HitMark } from '../components/HabitMap.tsx'
 import { KindTiles, PlayerTiles, type PlayerChoice } from '../components/HabitFilters.tsx'
 import { Picker } from '../components/Picker.tsx'
-import { Shell } from '../components/Shell.tsx'
+import { MatchFilter, matchesText, ReportFrame, ReportPage, type ReportData } from '../components/Report.tsx'
 import { SpotMap, type SpotMapHandle } from '../components/SpotMap.tsx'
 import { OpenSpot, SpotList, SpotTip, type SpotFacts } from '../components/SpotPanel.tsx'
 import { TimeBar } from '../components/TimeBar.tsx'
-import { Credits, ErrorMessage, Loading, Message, usePageTitle } from '../components/ui.tsx'
 import { PLAYER_HEAT } from '../config.ts'
-import { DataError, loadHabits, loadLeague, loadMaps, loadMapShapes, loadOperatorTargets } from '../data/source.ts'
-import type { Habits, MapInfo, MapShapesFile, OperatorTargetsFile, Phase, SiteName, XY } from '../data/types.ts'
+import { loadLeague } from '../data/source.ts'
+import type { Habits, MapInfo, Phase, SiteName, XY } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
 import { isAimed, KIND_LABEL, kindOf, type Kind } from '../lib/abilities.ts'
 import {
   abilityUses, agentsPlayed, areas, belongs, circle, exactSpots, heatMarks, landsAway, placeOf, roundCount, roundsWith, toFloor, weaponUses,
   type Group,
 } from '../lib/exact.ts'
-import { inRounds, kindsIn, mapsPlayed, options, playerLabels, selectSample, settings, type Option } from '../lib/filters.ts'
+import { inRounds, kindsIn, options, playerLabels, selectSample, settings, type Option } from '../lib/filters.ts'
 import { openLeague } from '../lib/league.ts'
 import { facingLines, operatorHits, operatorRoundMarks, operatorRounds, roundMarks } from '../lib/marks.ts'
 import { count, possessive, readable, SIDE_LABEL, sidePhrase } from '../lib/names.ts'
 import { forwardRounds, roundsOf, usedTogether } from '../lib/outcomes.ts'
-import { FIRST_KINDS, matchChoices, parseParams, toSearch, type MatchWindow, type ReportParams, type Where } from '../lib/params.ts'
+import { FIRST_KINDS, matchChoices, toSearch, type ReportParams, type Where } from '../lib/params.ts'
 import { lineup } from '../lib/plan.ts'
 import { saveRecent } from '../lib/recent.ts'
 import { scores } from '../lib/score.ts'
@@ -34,104 +32,17 @@ import { outOf } from '../lib/stats.ts'
 import { takeaway } from '../lib/summary.ts'
 import { inRange, roundsPerStep, timeSteps, type TimeRange } from '../lib/times.ts'
 
-export const loadMapFiles = () => Promise.all([loadMaps(), loadMapShapes(), loadOperatorTargets()])
-
 export function HabitsPage() {
-  const [search] = useSearchParams()
-  const params = parseParams(search)
-  const habits = useResource(params.team, loadHabits)
-  const maps = useResource('maps', loadMapFiles)
-  usePageTitle(habits.status === 'ready' ? `${possessive(habits.data.name)} habits` : 'Habits')
-
-  if (!params.team) {
-    return (
-      <Shell {...PAGE}>
-        <Message title="No opponent picked" action={<Link className="button" to="/">Pick an opponent</Link>}>
-          Choose a team and a map first. Their habits will show up here.
-        </Message>
-      </Shell>
-    )
-  }
-  if (habits.status === 'error') {
-    return (
-      <Shell {...PAGE} change={matchChoices(params)}>
-        {habits.error instanceof DataError && habits.error.kind === 'missing' ? (
-          <Message
-            title="No report for this team"
-            role="alert"
-            action={
-              <div className="message-actions">
-                <Link className="button" to="/">
-                  Pick an opponent
-                </Link>
-                <button type="button" className="button button-light" onClick={habits.retry}>
-                  Try again
-                </button>
-              </div>
-            }
-          >
-            The link may be wrong, or this team's data has not been exported yet.
-          </Message>
-        ) : (
-          <ErrorMessage error={habits.error} retry={habits.retry} what="team report" />
-        )}
-      </Shell>
-    )
-  }
-  if (maps.status === 'error') {
-    return (
-      <Shell {...PAGE} change={matchChoices(params)}>
-        <ErrorMessage error={maps.error} retry={maps.retry} what="map list" />
-      </Shell>
-    )
-  }
-  if (habits.status !== 'ready' || maps.status !== 'ready') {
-    return (
-      <Shell {...PAGE} change={matchChoices(params)}>
-        <div className="card">
-          <Loading what="habits" />
-        </div>
-      </Shell>
-    )
-  }
-  const played = mapsPlayed(habits.data)
-  const map = played.find((m) => m.map === params.map)?.map ?? played[0]?.map
-  const info = map && maps.data[0][map]
-  if (!map || !info) {
-    return (
-      <Shell {...PAGE} change={matchChoices(params)}>
-        <Message title="No map data">
-          {map ? `We have no site positions for ${readable(map)}.` : `${habits.data.name} has no recorded rounds.`}
-        </Message>
-      </Shell>
-    )
-  }
-  return <Report habits={habits.data} map={map} info={info} shapes={maps.data[1]} targets={maps.data[2]} params={params} />
+  return <ReportPage name="Habits">{(data) => <Report {...data} />}</ReportPage>
 }
 
-const PAGE = { title: 'Habits', next: { path: '/plan', label: 'Game plan' } }
-
-interface ReportProps {
-  habits: Habits
-  map: string
-  info: MapInfo
-  shapes: MapShapesFile | null
-  targets: OperatorTargetsFile | null
-  params: ReportParams
-}
-
-const MATCHES: { value: MatchWindow; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: '10', label: 'Last 10' },
-  { value: '5', label: 'Last 5' },
-]
 const LISTED = 5
 /** A spot used in fewer rounds than this is no habit. */
 const REPEATED = 3
 /** Positions in these matches were recorded about once a second instead of five times. */
 const isCoarse = ({ event, date }: Habits['series'][number]) => event.startsWith('VCT Americas') && date.startsWith('2025')
 
-function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
+function Report({ habits, map, info, shapes, targets, params }: ReportData) {
   const [search, setSearch] = useSearchParams()
   const { matches, side, view, time } = params
   const isWeapon = view !== 'abilities'
@@ -335,10 +246,6 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
 
   const [names, setNames] = useState(false)
   const [showPast, setShowPast] = useState(() => players.some((p) => p.past && params.players?.includes(p.player)))
-  const [sizes, setSizes] = useState<Record<'left' | 'right' | 'below', number | null>>({ left: null, right: null, below: null })
-  const resize = (panel: keyof typeof sizes, size: number | null) => setSizes((old) => ({ ...old, [panel]: size }))
-  const below = useMatch('(max-width: 940px)')
-
   const groupAt = useCallback((xy: XY) => circle(uses, xy, PLAYER_HEAT.reach, where, map), [uses, where, map])
 
   const hidden = [view === 'odin', !isWeapon && when !== 'all', !isWeapon && ability, comp, patch, facing.length > 0, showHits].filter(Boolean).length
@@ -348,19 +255,14 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
   const title = `${who}: ${what} ${phrase}`
 
   return (
-    <div
-      className="habits"
-      style={{ '--left': sizes.left ? `${sizes.left}px` : undefined, '--right': sizes.right ? `${sizes.right}px` : undefined, '--below': sizes.below ? `${sizes.below}px` : undefined } as React.CSSProperties}
-    >
-      <section className="habits-left" aria-label="Filters">
-        <div>
-          <h1>
-            {habits.name} on {readable(map)}
-          </h1>
-          <p className="muted">
-            {matches === 'all' && !patch && !comp ? `All ${count(sample.matches, 'match', 'matches')}` : matches === 'all' ? count(sample.matches, 'match', 'matches') : `Last ${count(sample.matches, 'match', 'matches')}`}, {count(sample.rounds.length, 'round')}
-          </p>
-        </div>
+    <ReportFrame
+      title="Where do they use utility?"
+      team={habits.name}
+      map={map}
+      basis={`${matchesText(matches, sample.matches, Boolean(patch || comp))}, ${count(sample.rounds.length, 'round')}`}
+      detailsRef={rightPanel}
+      filters={
+        <>
         <div className="first-filters">
           <Segments
             label="Show"
@@ -388,7 +290,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
           onChange={(p) => change({ players: p, agent: null })}
           onAgent={(a) => change({ agent: a })}
         />
-        <Segments label="Matches" value={matches} choices={MATCHES} onChange={(m) => restart({ matches: m })} />
+        <MatchFilter value={matches} onChange={(m) => restart({ matches: m })} />
         <Segments
           label="Map shows"
           value={where}
@@ -447,9 +349,10 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
             )}
           </div>
         </details>
-      </section>
-
-      <div className="habits-middle">
+        </>
+      }
+      middle={
+        <>
         <SpotMap
           key={map}
           ref={mapHandle}
@@ -495,9 +398,10 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
             </>
           }
         />
-      </div>
-
-      <section className="habits-right" aria-label="Details" ref={rightPanel}>
+        </>
+      }
+      details={
+        <>
         {open ? (
           <OpenSpot
             group={open}
@@ -558,30 +462,15 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
             onSpot={(n) => restart({ where: where === 'landed' ? where : 'stood', spot: n })}
           />
         )}
-        <Credits />
-      </section>
-
-      <Grip side="left" label="Resize the filters" onSize={(px) => resize('left', px)} />
-      <Grip side="right" label="Resize the details" below={below} onSize={(px) => resize(below ? 'below' : 'right', px)} />
-    </div>
+        </>
+      }
+    />
   )
 }
 
 const NOTHING: never[] = []
 const PHASE_LABEL: Record<Phase, string> = { before: 'Setup', during: 'Before plant', after: 'After plant' }
 const withRounds = (options: Option[]) => options.map((o) => ({ value: o.value, name: o.name, detail: count(o.count, 'round') }))
-
-function useMatch(query: string): boolean {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches)
-  useEffect(() => {
-    const list = matchMedia(query)
-    const update = () => setMatches(list.matches)
-    update()
-    list.addEventListener('change', update)
-    return () => list.removeEventListener('change', update)
-  }, [query])
-  return matches
-}
 
 /** What the colors and marks on the map mean right now. */
 function Key({ where, open, uses, empty }: { where: Where; open: Group | null; uses: ReturnType<typeof abilityUses>; empty: boolean }) {

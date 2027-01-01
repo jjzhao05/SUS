@@ -1,15 +1,15 @@
 import { useEffect, useRef } from 'react'
-import { Link, Route, Routes, useLocation } from 'react-router'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { Header } from './components/Header.tsx'
 import { Credits, Message, usePageTitle } from './components/ui.tsx'
 import { HabitsPage } from './pages/Habits.tsx'
-import { NextPage } from './pages/Next.tsx'
 import { OpponentPage } from './pages/Opponent.tsx'
 import { PlanPage } from './pages/Plan.tsx'
 import { ReplayPage } from './pages/Replay.tsx'
+import { SitesPage } from './pages/Sites.tsx'
 
 export function App() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const main = useRef<HTMLElement>(null)
   const shown = useRef(pathname)
 
@@ -31,7 +31,9 @@ export function App() {
         <Routes>
           <Route path="/" element={<OpponentPage />} />
           <Route path="/habits" element={<HabitsPage />} />
-          <Route path="/next" element={<NextPage />} />
+          <Route path="/sites" element={<SitesPage />} />
+          {/* Its old address. */}
+          <Route path="/next" element={<Navigate to={{ pathname: '/sites', search }} replace />} />
           <Route path="/replay" element={<ReplayPage />} />
           <Route path="/plan" element={<PlanPage />} />
           <Route path="*" element={<NotFound />} />

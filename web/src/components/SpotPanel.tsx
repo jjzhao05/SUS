@@ -162,6 +162,23 @@ function Closeness({ group }: { group: Group }) {
   )
 }
 
+/** How often they do it when ahead, tied and behind. */
+export function ByScore({ used, rounds, scores }: { used: Set<string>; rounds: Round[]; scores: Map<string, Score | null> }) {
+  return (
+    <ul className="by-score">
+      {byScore(used, rounds, scores).map(({ standing, share }) => (
+        <li key={standing}>
+          <span>{standing ?? 'Unknown'}</span>
+          <Meter share={share.whole ? share.part / share.whole : 0} />
+          <span className="muted">
+            {share.part} of {count(share.whole, 'round')}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** Everything about the open spot. */
 export function OpenSpot({ group, facts, onClose }: { group: Group; facts: SpotFacts; onClose: () => void }) {
   const { rounds, text } = facts.outOf(group)
@@ -181,17 +198,7 @@ export function OpenSpot({ group, facts, onClose }: { group: Group; facts: SpotF
       </div>
       <div>
         <h3>By score</h3>
-        <ul className="by-score">
-          {byScore(new Set(group.uses.map((u) => u.round)), rounds, facts.scores).map(({ standing, share }) => (
-            <li key={standing}>
-              <span>{standing ?? 'Unknown'}</span>
-              <Meter share={share.whole ? share.part / share.whole : 0} />
-              <span className="muted">
-                {share.part} of {count(share.whole, 'round')}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <ByScore used={new Set(group.uses.map((u) => u.round))} rounds={rounds} scores={facts.scores} />
       </div>
       <div className="use-lists">
         {found.map(({ what, uses }) => (
@@ -212,20 +219,31 @@ export function OpenSpot({ group, facts, onClose }: { group: Group; facts: SpotF
 /** Every use, newest first. A weapon has one line per round, because it stays. */
 function UseList({ uses, facts: { habits, scores } }: { uses: Use[]; facts: SpotFacts }) {
   const order = new Map(habits.rounds.map((r, i) => [r.round, i]))
-  const series = new Map(habits.series.map((s) => [s.id, s]))
   const lines = [...Map.groupBy(uses, (u) => u.round)]
     .sort(([a], [b]) => order.get(b)! - order.get(a)!)
     .flatMap(([id, mine]) => {
       const times = mine.map((u) => u.t).sort((a, b) => a - b)
       const shown = mine[0]!.ability ? times.map(moment) : [[...new Set([times[0]!, times.at(-1)!].map(moment))].join('–')]
-      return shown.map((time, i) => ({ key: `${id}-${i}`, time, round: habits.rounds[order.get(id)!]! }))
+      return shown.map((time) => ({ time, round: habits.rounds[order.get(id)!]! }))
     })
+  return <RoundTimes lines={lines} habits={habits} scores={scores} />
+}
+
+interface RoundTimesProps {
+  lines: { time: string; round: Round }[]
+  habits: Habits
+  scores: Map<string, Score | null>
+}
+
+/** When something happened in each round, with the score, the match and who won. */
+export function RoundTimes({ lines, habits, scores }: RoundTimesProps) {
+  const series = new Map(habits.series.map((s) => [s.id, s]))
   return (
     <ul className="use-list">
-      {lines.map(({ key, time, round }) => {
+      {lines.map(({ time, round }, i) => {
         const match = series.get(round.series)
         return (
-          <li key={key}>
+          <li key={i}>
             <b>{time}</b>
             <span>
               {scoreText(scores.get(round.round))}

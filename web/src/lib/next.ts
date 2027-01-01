@@ -1,7 +1,6 @@
 import { SIGNS } from '../config.ts'
 import type { AbilityUse, MapInfo, OddsRound, Round, SiteName, XY } from '../data/types.ts'
 import { realign } from './callouts.ts'
-import type { Mark } from './marks.ts'
 import { certainty, inWindow, rate, type Share } from './outcomes.ts'
 import { distance, siteEntries } from './spots.ts'
 
@@ -22,9 +21,7 @@ export interface Sign {
   seen: Share
   /** The same site in every round. */
   usual: Share
-  uses: Mark[]
-  /** Whether the places are estimated landing spots. */
-  estimated: boolean
+  uses: AbilityUse[]
 }
 
 /** Smokes and walls land away from the player, so their estimated landing spot says more. */
@@ -64,8 +61,7 @@ export function earlySigns(rounds: Round[], abilities: AbilityUse[], info: MapIn
     if (!best) return []
     const { sure, ...sign } = best
     const [ability, near] = key.split('|') as [string, SiteName]
-    const marks = uses.map((u, i): Mark => ({ xy: placeOf(u), unit: String(i) }))
-    return [{ sure, sign: { ...sign, ability, agent: uses[0]!.agent, near, uses: marks, estimated: uses.some((u) => u.landing_estimate_xy) } }]
+    return [{ sure, sign: { ...sign, ability, agent: uses[0]!.agent, near, uses } }]
   })
   return found.sort((a, b) => b.sure - a.sure).map(({ sign }) => sign)
 }

@@ -39,6 +39,10 @@ export interface ReportParams {
   /** The chosen top spot, counted from 1. */
   spot: number | null
   round: string | null
+  /** The open site on Sites. */
+  site: string | null
+  /** The early sign on Sites, such as "paranoia.A". */
+  sign: string | null
 }
 
 export const DEFAULTS: ReportParams = {
@@ -60,6 +64,8 @@ export const DEFAULTS: ReportParams = {
   where: 'exact',
   spot: null,
   round: null,
+  site: null,
+  sign: null,
 }
 
 const ID = /^[a-z0-9'/._-]{1,80}$/i
@@ -113,6 +119,8 @@ export function parseParams(search: URLSearchParams): ReportParams {
     where: oneOf(search.get('where'), ['exact', 'stood', 'landed'], firstWhere({ spot, facing })),
     spot,
     round: id(search.get('round')),
+    site: id(search.get('site')),
+    sign: id(search.get('sign')),
   }
 }
 
@@ -141,6 +149,8 @@ export function toSearch(p: ReportParams): string {
   if (p.where !== firstWhere({ spot: p.spot, facing: search.has('facing') })) search.set('where', p.where)
   if (p.spot) search.set('spot', String(p.spot))
   if (p.round) search.set('round', p.round)
+  if (p.site) search.set('site', p.site)
+  if (p.sign) search.set('sign', p.sign)
   return `?${search}`
 }
 

@@ -81,7 +81,7 @@ describe('top spots', () => {
   it('puts a site letter in its plant zone, or at the listed site without one', () => {
     const info = { sites: { A: [0, 0] as XY, B: [9000, 0] as XY }, bounds: { min: { x: 0, y: 0 }, max: { x: 1, y: 1 } } }
     const zone: XY[] = [[100, 100], [500, 100], [500, 300], [100, 300]]
-    expect(siteLetters(info, [zone], 'testmap')).toEqual([{ name: 'A', xy: [300, 200] }, { name: 'B', xy: [9000, 0] }])
+    expect(siteLetters(info, [zone], 'testmap')).toEqual([{ name: 'A', xy: [300, 200], zone }, { name: 'B', xy: [9000, 0], zone: null }])
   })
 
   it('names a spot after the closest location', () => {

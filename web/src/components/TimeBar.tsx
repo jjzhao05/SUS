@@ -12,6 +12,8 @@ interface Props {
   total: number
   /** The same for the spot the pointer is on, or the open one. It is drawn instead. */
   spot: number[] | null
+  /** Keeps every round behind the spot's own, on the same scale. */
+  compare?: boolean
   time: TimeRange | null
   /** Rounds in the chosen time. */
   chosen: number
@@ -20,13 +22,13 @@ interface Props {
 }
 
 /** In how many rounds they do it, by time. Clicking or dragging shows only that time on the map. */
-export function TimeBar({ title, steps, rounds, total, spot, time, chosen, onTime, legend }: Props) {
+export function TimeBar({ title, steps, rounds, total, spot, compare = false, time, chosen, onTime, legend }: Props) {
   const start = useRef<number | null>(null)
   const bar = useRef<HTMLDivElement>(null)
   const isIn = ({ from, to }: TimeRange) => time !== null && from >= time.from && to <= time.to
   const first = steps.findIndex(isIn)
   const values = spot ?? rounds
-  const most = Math.max(1, ...values)
+  const most = Math.max(1, ...(compare ? rounds : values))
 
   const pick = (a: number, b: number) => onTime({ from: steps[Math.min(a, b)]!.from, to: steps[Math.max(a, b)]!.to })
   const isOnly = (i: number) => time !== null && steps[i]!.from === time.from && steps[i]!.to === time.to
@@ -70,6 +72,7 @@ export function TimeBar({ title, steps, rounds, total, spot, time, chosen, onTim
         role="group"
         aria-label="Pick a time in the round"
         data-spot={spot ? '' : undefined}
+        data-compare={(spot && compare) || undefined}
         onPointerDown={(e) => {
           if (e.button !== 0) return
           const i = stepAt(e)
@@ -101,6 +104,7 @@ export function TimeBar({ title, steps, rounds, total, spot, time, chosen, onTim
               tabIndex={i === Math.max(0, first) ? 0 : -1}
               onKeyDown={(e) => onKeyDown(e, i)}
             >
+              {spot && compare && <i className="time-all" style={{ height: `${(rounds[i]! / most) * 100}%` }} />}
               <i style={{ height: `${(values[i]! / most) * 100}%` }} />
             </button>
           )

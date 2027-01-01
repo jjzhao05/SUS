@@ -1,6 +1,8 @@
 import { useEffect, type ReactNode } from 'react'
 import { APP_FULL_NAME, APP_NAME } from '../config.ts'
 import { DataError } from '../data/source.ts'
+import { rate, type Share } from '../lib/outcomes.ts'
+import { percent } from '../lib/stats.ts'
 
 export function usePageTitle(title: string) {
   useEffect(() => {
@@ -15,6 +17,30 @@ export function Meter({ share, compare }: { share: number; compare?: number | nu
       <i style={{ width: `${share * 100}%` }} />
       {compare !== undefined && compare !== null && <b style={{ left: `${compare * 100}%` }} />}
     </span>
+  )
+}
+
+interface ShareBarProps {
+  label: string
+  share: Share
+  /** The numbers behind it. */
+  note: ReactNode
+  /** A white line on the bar. */
+  compare?: number | null
+  top?: boolean
+}
+
+/** A percentage with its bar, and the count below it. */
+export function ShareBar({ label, share, note, compare, top }: ShareBarProps) {
+  return (
+    <li data-top={top || undefined}>
+      <span>
+        <b>{label}</b>
+        <strong>{percent(share.part, share.whole)}</strong>
+      </span>
+      <Meter share={rate(share)} compare={compare} />
+      <small>{note}</small>
+    </li>
   )
 }
 

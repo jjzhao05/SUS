@@ -4,8 +4,8 @@ Scouting reports for VALORANT coaches, for Category 1 of the hackathon. It combi
 
 1. **Opponent:** pick a team, a map and how many matches to use. The map behind the form shows that team's real matches: scrolling moves from their habits to the site odds, a past round and the game plan. Before you pick a team it shows Cloud9 on Haven as an example.
 2. **Habits:** a map you can zoom, with the exact spots they repeat for abilities and the Operator, and a timeline of when. Click a spot to see every use, the score at the time and the rounds. The Odin and other filters are under "More", and the other cards and the round list under "More details".
-3. **What's next:** which site they usually attack, early abilities that hint at it, how often they switch sites, and how often the model is right.
-4. **Replay:** plays one of their past attack rounds, with the model's odds for each site, the reasons when the odds jump, and where they really went.
+3. **Sites:** which site they usually attack and when they get there, early abilities that hint at it, and how often they switch sites.
+4. **Replay:** plays one of their past attack rounds like a video, up to the plant, with the model's odds for each site, the reasons behind them, and where they really went.
 5. **Game plan:** one page for both sides, with suggestions and the numbers behind each. It shows what sets the team apart from all others, and whether their habits held in their latest match. It prints on two pages.
 
 What each view answers:
@@ -21,11 +21,11 @@ What each view answers:
 | Do these habits last? | Game plan, "Did it hold in their last match?" |
 | Which rounds is this based on? | Habits, More details, "Rounds" |
 | Where are they weakest? | Game plan |
-| Which site will they attack? | What's next |
-| What gives it away early? | What's next, "Early signs" |
-| Do they show up at one site and attack another? | What's next, "Switches" |
-| Can we trust the model? | What's next, then Replay |
-| Why did the odds change? | Replay, big moments |
+| Which site will they attack? | Sites |
+| What gives it away early? | Sites, "What have you seen so far?" |
+| Do they show up at one site and attack another? | Sites, "Switches" |
+| Can we trust the model? | Replay |
+| Why are the odds like this? | Replay, the reasons beside the map |
 
 ## Run it
 
@@ -55,7 +55,7 @@ python habits.py --all
 python replays.py --per-team 10
 ```
 
-This writes `teams.json`, `maps.json` and `habits/<team id>.json`, then `rounds.json` and `rounds/<round id>.json` for the Replay page. The replays need the trained model and take a few hours. What's next also reads `odds/<team id>.json`. Those files come with the full export; the script that makes them (`odds.py`) isn't in this branch.
+This writes `teams.json`, `maps.json` and `habits/<team id>.json`, then `rounds.json` and `rounds/<round id>.json` for the Replay page. The replays need the trained model and take a few hours. Sites also reads `odds/<team id>.json`. Those files come with the full export; the script that makes them (`odds.py`) isn't in this branch.
 
 3. From `web/`, run `npm run maps`. It traces the walls and plant zones from where players walked and planted in `data/processed/`, and writes `data/export/map-shapes.json`. Run it again whenever the export changes. Without that file the app still works, but shows a plain grid.
 
@@ -105,7 +105,9 @@ The folder only has files made by our own scripts. The organizers allow showing 
 - `src/lib/replay.ts`: playback, big moments and the reasons behind them
 - `src/lib/motion.ts`: where each player is at any moment of a replay
 - `src/lib/route.ts`: finds the way around walls
-- `src/lib/next.ts`: the site signs, switches and model check on What's next
+- `src/lib/sites.ts`: each site's share, and when they reach it
+- `src/components/Report.tsx` and `ZoomMap.tsx`: the layout and the zooming map that the report pages share
+- `src/lib/next.ts`: the site signs, switches and model check on Sites and Replay
 - `src/lib/plan.ts`: the suggestions in the game plan
 - `src/lib/coords.ts`: the one function that turns game positions into screen positions
 - `src/lib/callouts.ts`: location names, from the public list at valorant-api.com
@@ -142,18 +144,17 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **Early signs:** abilities in the first 20 seconds, grouped by ability and closest site. Smokes and walls use the estimated landing spot, everything else the player's position. A sign needs 5 rounds, 15 points above usual and 2 standard errors from the other rounds. Many abilities are compared, so some signs are chance.
 - **Switches:** they show up at one site (`next_site` in the odds files), then attack another.
 - **Can we trust the model?** The model's top site, not counting "nowhere", against where they showed up next, at every mid-round moment before a show-up. Only matches the model never saw count, when there are any. Otherwise the page says that the model learned from them.
-- **Replay odds:** the chance that the attackers show up next at each site, updated every 2 seconds. While it plays, the bars slide from one update to the next. Paused, they show the latest update.
+- **Replay odds:** the chance that the attackers show up next at each site, updated every 2 seconds.
 - **Movement in replays:** the match events say where everyone is every 1 to 2 seconds, sometimes less often. Players pass through each of those real positions at the right time. The path in between is the shortest way around the walls, so it is a guess. Someone who covers more ground than anyone can run fades out and in again, as after a teleport. A few events arrive late with old positions and are skipped.
 - **Player cards:** the bar and the percentage are the player's share of all uses shown. For the Operator and the Odin, they are the share of all rounds in which the player started with it.
-- **End of a replay:** the round plays until it is won. The odds stop earlier, around the plant, and the last ones stay on screen.
-- **Kills:** a white ring around the killer, a cross over the player who died, and a list with the weapon under the map. There is no line between them: the map only shows where players can walk, not what blocks a shot.
-- **Big moments:** a site's odds moved at least 20 points within 4 seconds. The limits are in `src/config.ts`.
-- **Reasons for a jump:** how much each sign added after the jump, minus before it. With every reason saved, they add up to the whole jump. "What's usual at this time" is the part that comes from the clock alone.
-- **Reasons when paused:** compared with the usual odds on that map at that time. They show what the model used, not why the team went there. The small text under a reason comes from the match data, not from the model.
-- **What defenders knew:** shows what the model had. "Everyone", with all ten players and the spike, is the view the replay starts in. Here, attackers only where they last traded damage, about where smokes and walls landed, and the names of other abilities without a place. Real defenders also hear and see players, which the data doesn't have. Gray faces are old sightings, not where someone is now. When the odds stop, everyone is shown.
-- **Early call:** one site is at 80% or more while at least half of the living attackers are still over 40 m from it. In test matches the model was right in 64% of those moments, against 42% for the map's usual site. About 1 in 5 rounds has one.
+- **End of a replay:** the replay stops at the plant. A round without a plant plays until it is won.
+- **Kills:** a white ring around the killer, an X where a player died (red for attackers, blue for defenders), and a list beside the map. There is no line between them: the map only shows where players can walk, not what blocks a shot.
+- **Big moments:** a site's odds moved at least 20 points within 4 seconds. One within a second of the plant is left out. The limits are in `src/config.ts`.
+- **Reasons:** compared with the usual odds on that map at that time. They show what the model used, not why the team went there. The small text under a reason comes from the match data, not from the model.
+- **Smokes in replays:** drawn at the estimated landing spot. How long they last and how wide they are is approximate, set in `src/config.ts`. Walls are left out, because the data doesn't have their shape.
+- **What defenders knew:** attackers only where they last traded damage, with a dashed outline and how long ago that was. Who has the spike and what attackers use stays hidden, except smokes. Real defenders also hear and see players, which the data doesn't have.
 - **Fair test or not:** each replay says whether the model learned from that round. Only rounds it never saw show how good it is.
-- **Only recorded data:** the export also has landing estimates for some abilities. Habits, the replays and What's next use them, and label them as estimates. The app can show which way the player aimed, for abilities that go that way.
+- **Only recorded data:** the export also has landing estimates for some abilities. Habits, the replays and Sites use them, and label them as estimates. The app can show which way the player aimed, for abilities that go that way.
 
 ## Data sources
 

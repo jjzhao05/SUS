@@ -78,14 +78,14 @@ export function describeSpot(xy: XY, map: string): string {
 const ZONE_REACH = 2000
 
 /** Where each site letter goes: the middle of its plant zone when we have one. */
-export function siteLetters(info: MapInfo, zones: XY[][], map: string): { name: SiteName; xy: XY }[] {
+export function siteLetters(info: MapInfo, zones: XY[][], map: string): { name: SiteName; xy: XY; zone: XY[] | null }[] {
   const middles = zones.map((ring): XY => {
     const [xs, ys] = [ring.map(([x]) => x), ring.map(([, y]) => y)]
     return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
   })
   return siteEntries(info.sites).map(([name, listed]) => {
     const site = realign(listed, map)
-    const closest = middles.toSorted((a, b) => distance(a, site) - distance(b, site))[0]
-    return { name, xy: closest && distance(closest, site) < ZONE_REACH ? closest : site }
+    const [near] = middles.map((xy, i) => ({ xy, zone: zones[i]! })).sort((a, b) => distance(a.xy, site) - distance(b.xy, site))
+    return { name, ...(near && distance(near.xy, site) < ZONE_REACH ? near : { xy: site, zone: null }) }
   })
 }

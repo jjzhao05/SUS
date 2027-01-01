@@ -273,15 +273,18 @@ interface Around {
 }
 
 /** For a map that zooms, so it has to be quick: every letter steps aside for the badges and buttons, and stays on the floor if it can. */
-export function placeLetters(letters: { name: string; x: number; y: number }[], size: number, reach: number, { taken, badges, area, floor }: Around): Label[] {
+export function placeLetters(letters: { name: string; x: number; y: number; width?: number }[], size: number, reach: number, { taken, badges, area, floor }: Around): Label[] {
   const put = [...taken]
-  const [width, height] = [size * 0.72, size]
+  const height = size
   return letters.flatMap((letter): Label[] => {
+    const width = letter.width ?? size * 0.72
     // Off the screen.
     if (letter.x < 0 || letter.y < 0 || letter.x > area.width || letter.y > area.height) return []
     let fallback: Label | null = null
     for (const { x, y, away } of around(letter.x, letter.y, reach, 16)) {
       const label = { x: x - width / 2, y: y - height / 2, width, height, lines: [letter.name] }
+      // A number must be readable as a whole.
+      if (letter.width && (label.x < 2 || label.y < 2 || label.x + width > area.width - 2 || label.y + height > area.height - 2)) continue
       if (put.some((p) => overlap(p, label) > 0)) continue
       if (badges.some((b) => touches(label, { ...b, radius: b.radius + 2 }))) continue
       if (away === 0 || floor(label) === 1) {

@@ -13,7 +13,7 @@ interface Props {
 export function Grip({ side, label, below = false, onSize }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [held, setHeld] = useState(false)
-  const panel = () => ref.current!.parentElement!.querySelector(side === 'left' ? '.habits-left' : '.habits-right')!.getBoundingClientRect()
+  const panel = () => ref.current!.parentElement!.querySelector(side === 'left' ? '.pane-left' : '.pane-right')!.getBoundingClientRect()
   return (
     <div
       ref={ref}

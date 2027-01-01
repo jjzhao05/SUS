@@ -15,7 +15,7 @@ import { matchChoices, parseParams, toSearch, type MatchWindow, type ReportParam
 import { clearRecent, paramsOf, readRecent } from '../lib/recent.ts'
 import { percent } from '../lib/stats.ts'
 import { STEPS } from '../steps.ts'
-import { loadMapFiles } from './Habits.tsx'
+import { loadMapFiles } from '../components/Report.tsx'
 
 const MATCH_ITEMS = [
   { value: '5', name: 'Last 5 on this map' },
