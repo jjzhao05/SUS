@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { Agent, AgentPicture } from '../components/Agent.tsx'
 import { HabitMap } from '../components/HabitMap.tsx'
-import { ErrorMessage, Loading, Message, usePageTitle } from '../components/ui.tsx'
+import { ErrorMessage, Loading, Message, Meter, usePageTitle } from '../components/ui.tsx'
 import { loadHabits, loadLeague } from '../data/source.ts'
 import type { Habits, MapInfo, MapShapesFile, SiteName } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
@@ -12,7 +13,7 @@ import { openLeague, type League } from '../lib/league.ts'
 import { castMarks } from '../lib/marks.ts'
 import { count, dateRange, readable, readableDate, SIDE_LABEL } from '../lib/names.ts'
 import { useNotes } from '../lib/notes.ts'
-import { roundsWon } from '../lib/outcomes.ts'
+import { rate, roundsWon, type Share } from '../lib/outcomes.ts'
 import { matchChoices, parseParams, toSearch, type ReportParams } from '../lib/params.ts'
 import { lineup, sidePlan, type SidePlan } from '../lib/plan.ts'
 import { describeSpot } from '../lib/spots.ts'
@@ -86,92 +87,121 @@ function Sheet({ habits, map, info, shapes, params }: SheetProps) {
     <>
       <div className="page-head">
         <div>
-          <p className="step-tag">Game plan</p>
-          <h1 className="display">
+          <h1>
             {habits.name} on {readable(map)}
           </h1>
           <p className="lead">
-            <strong>
-              {count(sample.matches, 'match', 'matches')}, {count(sample.rounds.length, 'round')}
-            </strong>
-            {sample.dates && <span className="lead-dates">{dateRange(sample.dates.from, sample.dates.to)}</span>}
+            {count(sample.matches, 'match', 'matches')}, {count(sample.rounds.length, 'round')}
+            {sample.dates && `, ${dateRange(sample.dates.from, sample.dates.to)}`}
           </p>
         </div>
-        <button type="button" className="button button-light" onClick={() => window.print()}>
-          Print
-        </button>
+        <div className="page-links">
+          <Link className="button button-light" to={link({})}>
+            Habits
+          </Link>
+          <button type="button" className="button" onClick={() => window.print()}>
+            Print
+          </button>
+        </div>
       </div>
       <div className="plan-sides">
         {[defense, attack].map((plan) => (
           <Side key={plan.side} plan={plan} name={habits.name} map={map} info={info} shapes={shapes} league={league} link={link} />
         ))}
       </div>
-      {check && (
-        <section className="card check-card" aria-labelledby="check-title">
-          <h2 id="check-title" className="card-title">
-            Did it hold in their last match?
-          </h2>
-          <p>
-            Top spots from their earlier matches, checked against {check.match.opponent_name} on {readableDate(check.match.date)}.
-          </p>
-          <div className="scroll">
-            <table className="plain-table">
-              <thead>
-                <tr>
-                  <th scope="col">Side</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Spot</th>
-                  <th scope="col">Earlier</th>
-                  <th scope="col">Last match</th>
-                  {league && <th scope="col">Other teams</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {check.results.map(({ side, kind, spot, before, latest }) => {
-                  const others = league?.abilityAt({ side, kind, ability: null, when: 'all' }, spot)
-                  return (
-                    <tr key={side + kind}>
-                      <td>{SIDE_LABEL[side]}</td>
-                      <th scope="row">{KIND_LABEL[kind]}</th>
-                      <td>{describeSpot(spot.xy, map)}</td>
-                      <td>{percent(before.part, before.whole)}</td>
-                      <td>
-                        <strong>{percent(latest.part, latest.whole)}</strong> <span className="muted">{outOf(latest.part, latest.whole)}</span>
-                      </td>
-                      {others && <td>{percent(others.part, others.whole)}</td>}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
       <div className="plan-foot">
         <section className="card" aria-labelledby="players-title">
           <h2 id="players-title" className="card-title">
-            Players
+            Players and agents
           </h2>
-          <table className="plain-table">
+          <table className="plain-table lineup">
+            <thead>
+              <tr>
+                <th scope="col">Player</th>
+                <th scope="col">Share of rounds, and how many</th>
+              </tr>
+            </thead>
             <tbody>
               {players.map((p) => (
                 <tr key={p.player}>
                   <th scope="row">{label(p.player)}</th>
-                  <td>{p.agents.map((a) => `${readable(a.agent)} ${a.rounds}`).join(', ')}</td>
+                  <td>
+                    <span className="chips">
+                      {p.agents.map((a) => (
+                        <span key={a.agent} className="chip">
+                          <Agent agent={a.agent} /> <strong>{percent(a.rounds, p.rounds)}</strong> <span className="muted">{a.rounds}</span>
+                        </span>
+                      ))}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </section>
-        <section className="card" aria-labelledby="notes-title">
-          <h2 id="notes-title" className="card-title">
-            Our notes
-          </h2>
-          <textarea aria-labelledby="notes-title" rows={7} value={notes} onChange={(e) => setNotes(e.target.value)} />
-          <p className="notes-print">{notes}</p>
-        </section>
+        <div className="side">
+          {check && (
+            <section className="card check-card" aria-labelledby="check-title">
+              <h2 id="check-title" className="card-title">
+                Did it hold in their last match?
+              </h2>
+              <p className="muted">
+                Top spots from earlier matches, checked against {check.match.opponent_name} on {readableDate(check.match.date)}
+              </p>
+              <div className="scroll">
+                <table className="plain-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Habit</th>
+                      <th scope="col">Spot</th>
+                      <th scope="col">Earlier</th>
+                      <th scope="col">Last match (line: earlier)</th>
+                      {league && <th scope="col">Others</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {check.results.map(({ side, kind, spot, before, latest }) => {
+                      const others = league?.abilityAt({ side, kind, ability: null, when: 'all' }, spot)
+                      return (
+                        <tr key={side + kind}>
+                          <th scope="row">
+                            {SIDE_LABEL[side]} {KIND_LABEL[kind].toLowerCase()}
+                          </th>
+                          <td>{describeSpot(spot.xy, map)}</td>
+                          <td>{percent(before.part, before.whole)}</td>
+                          <td>
+                            <Numbers share={latest} compare={rate(before)} />
+                          </td>
+                          {others && <td>{percent(others.part, others.whole)}</td>}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+          <section className="card" aria-labelledby="notes-title">
+            <h2 id="notes-title" className="card-title">
+              Our notes
+            </h2>
+            <textarea aria-labelledby="notes-title" rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <p className="notes-print">{notes}</p>
+          </section>
+        </div>
       </div>
     </>
+  )
+}
+
+/** A bar, a percentage and the count behind it. */
+function Numbers({ share, compare }: { share: Share; compare?: number | null }) {
+  return (
+    <span className="numbers">
+      <Meter share={rate(share)} compare={compare} />
+      <strong>{percent(share.part, share.whole)}</strong>
+      <span className="muted">{outOf(share.part, share.whole)}</span>
+    </span>
   )
 }
 
@@ -183,6 +213,7 @@ interface SideProps extends Omit<SheetProps, 'habits' | 'params'> {
 }
 
 const NOTHING: never[] = []
+const SIDE_TITLE = { attack: 'When they attack', defense: 'When they defend' }
 
 function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
   const { side, rounds, sites, suggestions, unusual, kinds, shown } = plan
@@ -190,13 +221,13 @@ function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
   const id = `plan-${side}`
   const marks = useMemo(() => castMarks(shown?.uses ?? []), [shown])
   if (rounds.length === 0) {
-    return <Message title={`Their ${side}`}>No rounds on this side.</Message>
+    return <Message title={SIDE_TITLE[side]}>No rounds on this side.</Message>
   }
   return (
     <section className="card plan-side" aria-labelledby={id}>
       <div className="plan-title">
         <h2 id={id} className="card-title">
-          Their {side}
+          {SIDE_TITLE[side]}
         </h2>
         <p>
           Won <strong>{percent(won.part, won.whole)}</strong> <span className="muted">{outOf(won.part, won.whole)}</span>
@@ -204,8 +235,9 @@ function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
       </div>
       {suggestions.length > 0 && (
         <ol className="tips">
-          {suggestions.map((s) => (
+          {suggestions.map((s, i) => (
             <li key={s.text}>
+              {s.agent ? <AgentPicture agent={s.agent} size={32} /> : <span className="tip-number">{i + 1}</span>}
               <b>{s.text}</b>
               <span>{s.evidence}</span>
               {s.link && <Link to={link(s.link)}>See the map</Link>}
@@ -220,7 +252,7 @@ function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
             <thead>
               <tr>
                 <th scope="col">Ability</th>
-                <th scope="col">Them</th>
+                <th scope="col">Them (line: others)</th>
                 <th scope="col">Others</th>
               </tr>
             </thead>
@@ -228,11 +260,12 @@ function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
               {unusual.map((u) => (
                 <tr key={u.ability}>
                   <th scope="row">
+                    <AgentPicture agent={u.agent} size={28} />
                     <Link to={link({ side, kind: kindOf(u.ability), ability: u.ability, spot: 1 })}>{readable(u.ability)}</Link>{' '}
                     <span className="muted">{u.place}</span>
                   </th>
                   <td>
-                    <strong>{percent(u.mine.part, u.mine.whole)}</strong> <span className="muted">{outOf(u.mine.part, u.mine.whole)}</span>
+                    <Numbers share={u.mine} compare={rate(u.others)} />
                   </td>
                   <td>{percent(u.others.part, u.others.whole)}</td>
                 </tr>
@@ -271,10 +304,10 @@ function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
             <tr key={site}>
               <th scope="row">{site}</th>
               <td>
-                <strong>{percent(attacked.part, attacked.whole)}</strong> <span className="muted">{outOf(attacked.part, attacked.whole)}</span>
+                <Numbers share={attacked} />
               </td>
               <td>
-                <strong>{percent(won.part, won.whole)}</strong> <span className="muted">{outOf(won.part, won.whole)}</span>
+                <Numbers share={won} />
               </td>
               {league && <td>{((o) => percent(o.part, o.whole))(league.sites(side, site).won)}</td>}
             </tr>
@@ -296,7 +329,11 @@ function Side({ plan, name, map, info, shapes, league, link }: SideProps) {
                 <Link to={link({ side, kind: k.kind, spot: 1 })}>{KIND_LABEL[k.kind]}</Link>
               </th>
               <td>
-                {k.place} <span className="muted">{readable(k.ability)}</span>
+                {k.place}{' '}
+                <span className="muted with-picture">
+                  <AgentPicture agent={k.agent} size={20} />
+                  {readable(k.ability)}
+                </span>
               </td>
               <td>
                 {k.rounds} of {k.whole}

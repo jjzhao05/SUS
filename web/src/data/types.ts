@@ -156,10 +156,29 @@ export type Outcome = SiteName | 'nowhere'
 export type Split = 'train' | 'val' | 'test'
 export type Odds = Partial<Record<Outcome, number>>
 
+/** One round in odds/<team id>.json. Every list has one item for each 2 seconds. */
+export interface OddsRound {
+  round: string
+  side: Side
+  split: Split
+  attack_site: SiteName | null
+  odds: Partial<Record<Outcome, number[]>>
+  /** 1 after first contact and before they commit to a site. */
+  mid_round: (0 | 1)[]
+  /** Where the attackers really showed up next. */
+  next_site: Outcome[]
+}
+export interface OddsFile {
+  team: string
+  rounds: OddsRound[]
+}
+
 export type ReplayList = Record<string, { round: string; map: string; split: Split }[]>
 
 export interface Snapshot {
   t: number
+  /** How old the positions are, in seconds. */
+  position_age?: number
   xy: XY[]
   health: number[]
   spike_carrier: number | null
@@ -188,4 +207,24 @@ export interface Replay {
   players: { id: string; name: string; agent: string; side: Side }[]
   signs?: string[]
   snapshots: Snapshot[]
+  /** Null without the tracks file. */
+  tracks?: TracksFile | null
+}
+
+/** Where a player really was, at the times the match events say so. */
+export interface Track {
+  points: [t: number, x: number, y: number][]
+  /** From dying to being revived. Null means they stayed dead. */
+  down: [from: number, to: number | null][]
+}
+
+/** One round of tracks/, made by scripts/build-events.ts. It goes on until the round is won, longer than the snapshots. */
+export interface TracksFile {
+  version: 2
+  /** The weapon is null when the events don't name one. */
+  kills: [t: number, killer: string, victim: string, weapon: string | null][]
+  /** When and where the spike was planted. */
+  plant: [t: number, x: number, y: number] | null
+  /** By player id. */
+  players: Record<string, Track>
 }

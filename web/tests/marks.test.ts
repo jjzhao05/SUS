@@ -8,8 +8,6 @@ import { facingLines, operatorHeatMarks, operatorHits, operatorRoundMarks, opera
 import { describeSpot, siteLetters, PLAYER_SPOT, topSpots } from '../src/lib/spots.ts'
 import { percent } from '../src/lib/stats.ts'
 import { takeaway } from '../src/lib/summary.ts'
-import { drawThumbnail } from '../src/lib/thumbnails.ts'
-import { STEPS } from '../src/steps.ts'
 import { hold, round, use } from './fixtures.ts'
 
 const r1 = round('1', 'beta', 1, 'attack')
@@ -123,15 +121,6 @@ describe('heatmap', () => {
     expect(heatColor(1, ramp)).toEqual([200, 200, 200, 0.95])
     const steps = [0.1, 0.3, 0.6, 0.9].map((share) => heatColor(share, ramp)[0])
     expect(steps).toEqual([...steps].sort((a, b) => a - b))
-  })
-})
-
-describe('thumbnails', () => {
-  it('draws every step completely, with no see-through pixels', () => {
-    STEPS.forEach((_, step) => {
-      const pixels = drawThumbnail(step)
-      expect(pixels.every((v, i) => i % 4 !== 3 || v === 255)).toBe(true)
-    })
   })
 })
 

@@ -34,10 +34,17 @@ export const UNUSUAL = { gap: 0.15, certainty: 4 }
 /** Other teams need this many rounds with an ability before it is compared. */
 export const LEAGUE_ROUNDS = 50
 
+/** On What's next: an early ability is a sign of a site with this many rounds, this share above usual, and this many standard errors from the other rounds. */
+export const SIGNS = { rounds: 5, gap: 0.15, certainty: 2 }
+/** What's next warns about numbers from fewer rounds than this. */
+export const FEW_ROUNDS = 15
+
 export const RECENT_LIMIT = 4
 
 export const JUMP = { size: 0.2, steps: 2, steady: 0.25 }
 export const EARLY_CALL = { odds: 0.8, near: 4000 }
 export const SMOKE_SECONDS = 20
 export const REASONS = { shown: 3, least: 0.02 }
+/** How long a kill stays on the replay map, in seconds. */
+export const KILL_SECONDS = 2.5
 export const SPEEDS = ['1', '2', '4'] as const

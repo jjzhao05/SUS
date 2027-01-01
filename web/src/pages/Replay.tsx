@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Segments } from '../components/Choices.tsx'
 import { HabitMap } from '../components/HabitMap.tsx'
 import { Picker } from '../components/Picker.tsx'
-import { AbilitiesUsed, jumpTitle, nowTitle, Players, ReasonList, Result, Roster, SiteOdds } from '../components/ReplayParts.tsx'
+import { AbilitiesUsed, jumpTitle, KillFeed, MapKey, nowTitle, Players, ReasonList, Result, Roster, SiteOdds } from '../components/ReplayParts.tsx'
+import { Shell } from '../components/Shell.tsx'
 import { ErrorMessage, Loading, Message, Notice, usePageTitle } from '../components/ui.tsx'
-import { SPEEDS } from '../config.ts'
+import { KILL_SECONDS, SPEEDS } from '../config.ts'
 import { loadHabits, loadReplay, loadReplayList } from '../data/source.ts'
 import type { AbilityUse, Habits, MapInfo, MapShapesFile, Replay, ReplayList, Split } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
 import { readable, readableDate } from '../lib/names.ts'
+import { pathsOf } from '../lib/motion.ts'
 import { matchChoices, parseParams, toSearch, type ReportParams } from '../lib/params.ts'
-import { clock, findJumps, frameAt, indexAt, knownAt, nearest, reasonsBetween, reasonsNow, type Jump } from '../lib/replay.ts'
+import { clock, endOf, findJumps, frameAt, indexAt, killsOf, knownAt, reasonsBetween, reasonsNow, type Jump } from '../lib/replay.ts'
+import { createRouter } from '../lib/route.ts'
 import { siteLetters } from '../lib/spots.ts'
 import { loadMapFiles } from './Habits.tsx'
 
@@ -25,7 +28,7 @@ export function ReplayPage() {
 
   if (!params.team) {
     return (
-      <Shell>
+      <Shell {...PAGE}>
         <Message title="No opponent picked" action={<Link className="button" to="/">Pick an opponent</Link>}>
           Choose a team and a map first. Their past rounds will show up here.
         </Message>
@@ -33,12 +36,12 @@ export function ReplayPage() {
     )
   }
   const change = matchChoices(params)
-  if (habits.status === 'error') return <Shell change={change}><ErrorMessage error={habits.error} retry={habits.retry} what="team report" /></Shell>
-  if (maps.status === 'error') return <Shell change={change}><ErrorMessage error={maps.error} retry={maps.retry} what="map list" /></Shell>
-  if (list.status === 'error') return <Shell change={change}><ErrorMessage error={list.error} retry={list.retry} what="replay list" /></Shell>
+  if (habits.status === 'error') return <Shell {...PAGE} change={change}><ErrorMessage error={habits.error} retry={habits.retry} what="team report" /></Shell>
+  if (maps.status === 'error') return <Shell {...PAGE} change={change}><ErrorMessage error={maps.error} retry={maps.retry} what="map list" /></Shell>
+  if (list.status === 'error') return <Shell {...PAGE} change={change}><ErrorMessage error={list.error} retry={list.retry} what="replay list" /></Shell>
   if (habits.status !== 'ready' || maps.status !== 'ready' || list.status !== 'ready') {
     return (
-      <Shell change={change}>
+      <Shell {...PAGE} change={change}>
         <div className="card">
           <Loading what="replays" />
         </div>
@@ -48,7 +51,7 @@ export function ReplayPage() {
   const rounds = (list.data[params.team] ?? []).filter((r) => maps.data[0][r.map])
   if (rounds.length === 0) {
     return (
-      <Shell change={change}>
+      <Shell {...PAGE} change={change}>
         <Message title="No replays">There are no replays of {habits.data.name} on attack yet.</Message>
       </Shell>
     )
@@ -56,30 +59,7 @@ export function ReplayPage() {
   return <Rounds habits={habits.data} rounds={rounds} maps={maps.data[0]} shapes={maps.data[1]} params={params} />
 }
 
-function Shell({ children, change, lead }: { children: ReactNode; change?: ReportParams; lead?: ReactNode }) {
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <p className="step-tag">Replay</p>
-          <h1 className="display">Can we trust that?</h1>
-          {lead}
-        </div>
-        {change && (
-          <div className="page-links">
-            <Link className="button button-light" to={`/${toSearch(change)}`}>
-              Change opponent
-            </Link>
-            <Link className="button" to={`/plan${toSearch(change)}`}>
-              Game plan
-            </Link>
-          </div>
-        )}
-      </div>
-      {children}
-    </div>
-  )
-}
+const PAGE = { title: 'Replay', next: { path: '/plan', label: 'Game plan' } }
 
 interface RoundsProps {
   habits: Habits
@@ -94,7 +74,7 @@ function Rounds({ habits, rounds, maps, shapes, params }: RoundsProps) {
   const onMap = rounds.filter((r) => r.map === params.map)
   const chosen = rounds.find((r) => r.round === params.round) ?? onMap[0] ?? rounds[0]!
   const replay = useResource(chosen.round, loadReplay)
-  const [view, setView] = useState<View>('defenders')
+  const [view, setView] = useState<View>('everyone')
   const [wanted] = useState(params.map)
   const missing = wanted !== null && !rounds.some((r) => r.map === wanted)
 
@@ -124,12 +104,10 @@ function Rounds({ habits, rounds, maps, shapes, params }: RoundsProps) {
 
   return (
     <Shell
+      {...PAGE}
+      title={`${habits.name} on ${readable(chosen.map)}`}
       change={matchChoices({ ...params, map: chosen.map })}
-      lead={
-        <p className="lead">
-          <strong>{habits.name} on attack</strong>
-        </p>
-      }
+      lead="Attack rounds"
     >
       <section className="card filters replay-pick" aria-label="Round">
         <Picker
@@ -167,8 +145,8 @@ const SPLIT_NOTE: Record<Split, string> = {
 
 type View = 'defenders' | 'everyone'
 const VIEWS: { value: View; label: string }[] = [
-  { value: 'defenders', label: 'What defenders knew' },
   { value: 'everyone', label: 'Everyone' },
+  { value: 'defenders', label: 'What defenders knew' },
 ]
 
 interface PlayerProps {
@@ -182,16 +160,23 @@ interface PlayerProps {
 
 const NOTHING: never[] = []
 const CLOSE_MARKS = 0.1
+/** Letting go this close to a big moment, as a share of the bar, lands on it. */
+const SNAP = 0.012
 
 function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
   const { snapshots, map } = replay
   const start = snapshots[0]!.t
-  const end = snapshots.at(-1)!.t
+  const end = useMemo(() => endOf(replay), [replay])
+  const oddsEnd = snapshots.at(-1)!.t
   const [t, setT] = useState(start)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>('2')
   const [autoPause, setAutoPause] = useState(false)
   const jumps = useMemo(() => findJumps(snapshots), [snapshots])
+  const shape = shapes?.maps[map]
+  const router = useMemo(() => (shape ? createRouter(shape) : null), [shape])
+  const paths = useMemo(() => pathsOf(replay, router), [replay, router])
+  const kills = useMemo(() => killsOf(replay), [replay])
   const time = useRef(start)
 
   const seek = useCallback((to: number) => {
@@ -220,7 +205,6 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
   function toggle() {
     if (playing) {
       setPlaying(false)
-      seek(nearest(snapshots, time.current))
     } else {
       if (time.current >= end) seek(start)
       setPlaying(true)
@@ -231,8 +215,24 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
     seek(to)
   }
 
+  const scrub = (to: number) => {
+    const moment = jumps.map((j) => snapshots[j.to]!.t).find((m) => Math.abs(m - to) < (end - start) * SNAP)
+    // The start and the end can always be reached.
+    jumpTo(to <= start || to >= end ? to : (moment ?? to))
+  }
+  /** The arrow keys go to the next even second, where the odds are updated. */
+  function onKey(event: React.KeyboardEvent) {
+    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -5, PageUp: 5 }[event.key]
+    if (by === undefined) return
+    event.preventDefault()
+    const from = by < 0 ? Math.ceil(t / 2) : Math.floor(t / 2)
+    jumpTo(Math.min(end, Math.max(start, (from + by) * 2)))
+  }
+
   const index = indexAt(snapshots, t)
   const finished = t >= end
+  /** Nothing is left to guess: the spike is down, or the round is won. */
+  const over = finished || (t > oddsEnd && t >= (replay.plant_time ?? end))
   const marks = useMemo(() => {
     const share = (jump: Jump) => (snapshots[jump.to]!.t - start) / Math.max(1, end - start)
     let low = false
@@ -242,8 +242,9 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
       return { jump, share: share(jump), low }
     })
   }, [jumps, snapshots, start, end])
-  const frame = frameAt(snapshots, t)
-  const known = view === 'defenders' ? knownAt(replay, t, casts) : null
+  const frame = frameAt(replay, paths, t)
+  // Sightings end with the odds. After that, showing old ones would mislead.
+  const known = view === 'defenders' && t <= oddsEnd ? knownAt(replay, t, casts) : null
   const at = (jump: Jump) => snapshots[jump.to]!.t
   const latest = jumps.findLast((j) => at(j) <= t)
   const previous = jumps.findLast((j) => at(j) < t)
@@ -256,7 +257,7 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
   const now = useMemo(() => reasonsNow(snapshots[index]!), [snapshots, index])
   const { title, usual } = nowTitle(now)
   const reached = useMemo(() => {
-    if (!finished || !replay.attack_site) return null
+    if (!finished || !replay.attack_site || replay.tracks?.plant) return null
     return siteLetters(info, shapes?.maps[map]?.plants ?? [], map).find((s) => s.name === replay.attack_site)?.xy ?? null
   }, [finished, replay, info, shapes, map])
 
@@ -282,11 +283,13 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
             hits={NOTHING}
             facing={NOTHING}
             unit={String}
+            legend={<MapKey replay={replay} known={known !== null} />}
             description={`Map of ${readable(map)} with ${known ? 'the defenders and where attackers last fought' : 'all ten players'}. ${replay.attack.name} attack and ${replay.defense.name} defend.`}
           >
-            {(projection) => <Players frame={frame} replay={replay} projection={projection} reached={reached} known={known} />}
+            {(projection) => <Players frame={frame} replay={replay} projection={projection} reached={reached} known={known} kills={kills.filter((k) => k.t <= t && t - k.t < KILL_SECONDS)} />}
           </HabitMap>
-          {known && <AbilitiesUsed used={known.used} />}
+          {replay.tracks && <KillFeed kills={kills} replay={replay} t={t} />}
+          {view === 'defenders' && <AbilitiesUsed used={casts.filter((c) => c.t <= t).sort((a, b) => b.t - a.t)} />}
           <div className="replay-controls">
             <button type="button" className="button replay-play" onClick={toggle}>
               {playing ? 'Pause' : finished ? 'Replay' : 'Play'}
@@ -294,7 +297,8 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
             <div className="scrub">
               <div className="scrub-marks" data-rows={marks.some((m) => m.low) ? 2 : 1}>
                 {marks.map(({ jump, share, low }) => {
-                  const up = snapshots[jump.to]!.odds[jump.site]! > snapshots[jump.from]!.odds[jump.site]!
+                  const [before, after] = [jump.from, jump.to].map((i) => Math.round(snapshots[i]!.odds[jump.site]! * 100)) as [number, number]
+                  const up = after > before
                   return (
                     <button
                       key={jump.to}
@@ -302,6 +306,7 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
                       data-low={low || undefined}
                       style={{ '--at': share } as React.CSSProperties}
                       aria-label={`Big moment at ${clock(at(jump))}: ${jump.site} ${up ? 'up' : 'down'}`}
+                      title={`${clock(at(jump))}: the odds for ${jump.site} went from ${before}% to ${after}%`}
                       aria-pressed={!playing && latest === jump && latest.to === index}
                       onClick={() => jumpTo(at(jump))}
                     >
@@ -311,16 +316,24 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
                   )
                 })}
               </div>
-              <input
-                type="range"
-                aria-label="Time in the round"
-                aria-valuetext={clock(t)}
-                min={start}
-                max={end}
-                step={playing ? 'any' : 2}
-                value={t}
-                onChange={(e) => jumpTo(nearest(snapshots, Number(e.target.value)))}
-              />
+              <div className="scrub-bar">
+                <div className="scrub-track" style={{ '--at': (t - start) / Math.max(1, end - start) } as React.CSSProperties} aria-hidden="true">
+                  {marks.map(({ jump, share }) => (
+                    <i key={jump.to} className="scrub-tick" style={{ left: `${share * 100}%` }} />
+                  ))}
+                </div>
+                <input
+                  type="range"
+                  aria-label="Time in the round"
+                  aria-valuetext={clock(t)}
+                  min={start}
+                  max={end}
+                  step="any"
+                  value={t}
+                  onKeyDown={onKey}
+                  onChange={(e) => scrub(Number(e.target.value))}
+                />
+              </div>
             </div>
             <p className="replay-clock">
               {clock(t)} <span className="muted">/ {clock(end)}</span>
@@ -331,6 +344,7 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
             <label className="check">
               <input type="checkbox" checked={autoPause} onChange={(e) => setAutoPause(e.target.checked)} />
               Pause at big moments
+              {jumps.length > 0 && <i className="scrub-tick" aria-hidden="true" />}
             </label>
             <div className="replay-jumps">
               <button type="button" className="text-button" disabled={!previous} onClick={() => previous && jumpTo(at(previous))}>
@@ -344,9 +358,9 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
         </section>
 
         <div className="side">
-          <SiteOdds replay={replay} t={t} info={info} />
-          {finished && !playing && <Result replay={replay} />}
-          <section className="card replay-why" aria-live="polite" hidden={playing && !shownJump}>
+          <SiteOdds replay={replay} odds={playing ? frame.odds : snapshots[index]!.odds} now={snapshots[index]!} info={info} over={over} />
+          {over && <Result replay={replay} />}
+          <section className="card replay-why" aria-live="polite" hidden={over || (playing && !shownJump)}>
             {shownJump && jumpReasons && (
               <div>
                 <p className="muted">Big moment at {clock(at(shownJump))}</p>
@@ -354,7 +368,7 @@ function Player({ replay, info, shapes, casts, view, onView }: PlayerProps) {
                 <ReasonList reasons={jumpReasons} replay={replay} index={shownJump.to} casts={casts} info={info} />
               </div>
             )}
-            {!playing && (
+            {!playing && !shownJump && (
               <div>
                 <p className="muted">Paused at {clock(t)}</p>
                 <h2 className="why-title">{title}</h2>

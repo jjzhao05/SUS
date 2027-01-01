@@ -1,9 +1,11 @@
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Carriers, Forward, HoldTimes, Outcome, RoundList, Timeline, Together, TopSpots } from '../components/Cards.tsx'
 import { Segments } from '../components/Choices.tsx'
 import { HabitMap, HitMark } from '../components/HabitMap.tsx'
 import { Picker } from '../components/Picker.tsx'
+import { AgentButtons, PlayerCards } from '../components/PlayerCards.tsx'
+import { Shell } from '../components/Shell.tsx'
 import { ErrorMessage, Loading, Message, usePageTitle } from '../components/ui.tsx'
 import { DataError, loadHabits, loadLeague, loadMaps, loadMapShapes, loadOperatorTargets } from '../data/source.ts'
 import type { Habits, MapInfo, MapShapesFile, OperatorTargetsFile, Phase, SiteName } from '../data/types.ts'
@@ -15,8 +17,10 @@ import { castMarks, facingLines, operatorHeatMarks, operatorHits, operatorRoundM
 import { count, dateRange, possessive, readable, SIDE_LABEL, sidePhrase } from '../lib/names.ts'
 import { forwardRounds, inSpot, inWindow, roundsOf, usedTogether, WINDOWS } from '../lib/outcomes.ts'
 import { matchChoices, parseParams, toSearch, type ReportParams } from '../lib/params.ts'
+import { lineup } from '../lib/plan.ts'
 import { saveRecent } from '../lib/recent.ts'
 import { describeSpot, PLAYER_SPOT, topSpots } from '../lib/spots.ts'
+import { outOf } from '../lib/stats.ts'
 import { takeaway } from '../lib/summary.ts'
 
 export const loadMapFiles = () => Promise.all([loadMaps(), loadMapShapes(), loadOperatorTargets()])
@@ -30,7 +34,7 @@ export function HabitsPage() {
 
   if (!params.team) {
     return (
-      <Shell>
+      <Shell {...PAGE}>
         <Message title="No opponent picked" action={<Link className="button" to="/">Pick an opponent</Link>}>
           Choose a team and a map first. Their habits will show up here.
         </Message>
@@ -39,7 +43,7 @@ export function HabitsPage() {
   }
   if (habits.status === 'error') {
     return (
-      <Shell change={matchChoices(params)}>
+      <Shell {...PAGE} change={matchChoices(params)}>
         {habits.error instanceof DataError && habits.error.kind === 'missing' ? (
           <Message
             title="No report for this team"
@@ -65,14 +69,14 @@ export function HabitsPage() {
   }
   if (maps.status === 'error') {
     return (
-      <Shell change={matchChoices(params)}>
+      <Shell {...PAGE} change={matchChoices(params)}>
         <ErrorMessage error={maps.error} retry={maps.retry} what="map list" />
       </Shell>
     )
   }
   if (habits.status !== 'ready' || maps.status !== 'ready') {
     return (
-      <Shell change={matchChoices(params)}>
+      <Shell {...PAGE} change={matchChoices(params)}>
         <div className="card">
           <Loading what="habits" />
         </div>
@@ -84,7 +88,7 @@ export function HabitsPage() {
   const info = map && maps.data[0][map]
   if (!map || !info) {
     return (
-      <Shell change={matchChoices(params)}>
+      <Shell {...PAGE} change={matchChoices(params)}>
         <Message title="No map data">
           {map ? `We have no site positions for ${readable(map)}.` : `${habits.data.name} has no recorded rounds.`}
         </Message>
@@ -94,30 +98,7 @@ export function HabitsPage() {
   return <Report habits={habits.data} map={map} info={info} shapes={maps.data[1]} targets={maps.data[2]} params={params} />
 }
 
-function Shell({ children, change, lead }: { children: ReactNode; change?: ReportParams; lead?: ReactNode }) {
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <p className="step-tag">Habits</p>
-          <h1 className="display">What do they usually do?</h1>
-          {lead}
-        </div>
-        {change && (
-          <div className="page-links">
-            <Link className="button button-light" to={`/${toSearch(change)}`}>
-              Change opponent
-            </Link>
-            <Link className="button" to={`/plan${toSearch(change)}`}>
-              Game plan
-            </Link>
-          </div>
-        )}
-      </div>
-      {children}
-    </div>
-  )
-}
+const PAGE = { title: 'Habits', next: { path: '/plan', label: 'Game plan' } }
 
 interface ReportProps {
   habits: Habits
@@ -250,6 +231,34 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
     [ability, isWeapon, uses, habits, sample],
   )
 
+  // Players and agents have buttons of their own, so only the choices nobody can see are counted.
+  const hidden = [!isWeapon && when !== 'all', !isWeapon && ability, comp, patch].filter(Boolean).length
+  const [more, setMore] = useState(hidden > 0)
+  const compItems = useMemo(() => withRounds(choices.comps).map((c) => ({ ...c, agents: c.value.split('_') })), [choices])
+  const cards = useMemo(() => {
+    const everyone = inRounds(habits.abilities, sample.rounds)
+    const weapons = inRounds(view === 'odin' ? habits.odin : habits.operators, sample.rounds)
+    const shownFor = (p: string) =>
+      isWeapon
+        ? weapons.filter((e) => e.player === p && e.had_at_start && (!agent || e.agent === agent))
+        : everyone.filter(
+            (u) =>
+              u.player === p && (!agent || u.agent === agent) && (!ability || u.ability === ability) &&
+              (kind === 'all' || kindOf(u.ability) === kind) && (when === 'all' || u.phase === when),
+          )
+    return lineup(habits, sample.rounds).map(({ player, agents }) => {
+      const mine = shownFor(player)
+      const used = new Set(mine.map((e) => e.agent))
+      return {
+        player,
+        name: label(player),
+        // The agents behind the number, or everyone they played when there is no number.
+        agents: agents.map((a) => a.agent).filter((a) => used.size === 0 || used.has(a)),
+        count: isWeapon ? new Set(mine.map((e) => e.round)).size : mine.length,
+      }
+    })
+  }, [habits, sample, view, isWeapon, agent, ability, kind, when, label])
+
   const outcome = (
     <Outcome
       title={chosen ? `Rounds from ${chosen.label}` : 'In these rounds'}
@@ -262,17 +271,24 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
 
   return (
     <Shell
+      {...PAGE}
+      title={`${habits.name} on ${readable(map)}`}
       change={matchChoices(shown)}
       lead={
-        <p className="lead">
-          <strong>
-            {habits.name} on {readable(map)}
-          </strong>
-          , {count(sample.matches, 'match', 'matches')}, {count(sample.rounds.length, 'round')}
-          {sample.dates && <span className="lead-dates">{dateRange(sample.dates.from, sample.dates.to)}</span>}
-        </p>
+        <>
+          {count(sample.matches, 'match', 'matches')}, {count(sample.rounds.length, 'round')}
+          {sample.dates && `, ${dateRange(sample.dates.from, sample.dates.to)}`}
+        </>
       }
     >
+      <PlayerCards
+        cards={cards}
+        total={isWeapon ? sample.rounds.length : cards.reduce((n, c) => n + c.count, 0)}
+        chosen={player}
+        unit={isWeapon ? 'round' : 'use'}
+        onChoose={(v) => change({ player: v })}
+      />
+      <AgentButtons agents={agents.map((a) => a.value)} chosen={agent} onChoose={(v) => change({ agent: v })} />
       <section className="card filters" aria-label="Filters">
         <div className="filter-row">
           <Segments
@@ -309,8 +325,11 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
                 onChange={(k) => change({ kind: k, ability: null })}
               />
           )}
+          <button type="button" className="button button-light more-button" aria-expanded={more} aria-controls="more-filters" onClick={() => setMore(!more)}>
+            More filters{hidden > 0 && ` (${hidden})`}
+          </button>
         </div>
-        <div className="filter-row">
+        <div className="filter-row" id="more-filters" hidden={!more}>
           {!isWeapon && habits.complete && (
             <Segments
               label="When"
@@ -322,18 +341,17 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
               onChange={(w) => change({ when: w })}
             />
           )}
-          {players.length > 0 && (
-            <>
-              <Picker label="Player" all="All" pins="player" value={player} items={players} onChange={(v) => change({ player: v })} />
-              <Picker label="Agent" all="All" pins="agent" value={agent} items={agents} onChange={(v) => change({ agent: v })} />
-            </>
-          )}
           {!isWeapon && abilities.length > 0 && (
             <Picker label="Ability" all="All" pins="ability" value={ability} items={abilities} onChange={(v) => change({ ability: v })} />
           )}
+          {players.length > 0 && (
+            <>
+              <Picker label="Player" all="All" pins="player" value={player} items={players} onChange={(v) => change({ player: v })} />
+            </>
+          )}
           {choices.comps.length > 0 && (
             <>
-              <Picker label="Team comp" all="All" value={comp} items={withRounds(choices.comps)} onChange={(v) => change({ comp: v })} />
+              <Picker label="Team comp" all="All" value={comp} items={compItems} onChange={(v) => change({ comp: v })} />
               <Picker label="Patch" all="All" value={patch} items={withRounds(choices.patches)} onChange={(v) => change({ patch: v })} />
             </>
           )}
@@ -408,17 +426,16 @@ function Report({ habits, map, info, shapes, targets, params }: ReportProps) {
             />
           ) : (
             <>
-              <section className="card card-dark" aria-label="Summary" aria-live="polite">
-                <p className="big-number">
-                  {total}
-                  <span> of {count(sample.rounds.length, 'round')}</span>
-                </p>
-                <p>{sentence}</p>
-              </section>
               <section className="card" aria-labelledby="spots-title">
-                <h2 id="spots-title" className="card-title">
-                  Top spots
-                </h2>
+                <div className="card-head">
+                  <h2 id="spots-title" className="card-title">
+                    Top spots
+                  </h2>
+                  <span className="muted">{outOf(total, sample.rounds.length)} rounds</span>
+                </div>
+                <p className="muted" aria-live="polite">
+                  {sentence}
+                </p>
                 <TopSpots spots={spots} total={total} others={others} chosen={spot} onChoose={(n) => change({ spot: n })} />
               </section>
               {isWeapon && <HoldTimes entries={holds.whole} spots={spots} />}

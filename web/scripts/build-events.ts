@@ -1,21 +1,29 @@
 /**
  * Adds what the team files leave out, straight from the match events:
  * - operator-targets.json: where players stood when an Operator shot hit them
+ * - tracks/<round>.json: where everyone was at every event of the rounds that have a replay
  * - extras/<team>.json: setups placed before the round, everything after the spike plant, the Odin, patches and agents
  * The output comes from licensed match data. It stays in data/, which git ignores.
  */
-import { createReadStream, existsSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 import { createZstdDecompress } from 'node:zlib'
-import type { ExtrasFile, OperatorTargetsFile, XY } from '../src/data/types.ts'
+import type { ExtrasFile, OperatorTargetsFile, ReplayList, Track, TracksFile, XY } from '../src/data/types.ts'
 import { MAP_REACH } from '../src/config.ts'
 import { SETUP_LIMIT } from '../src/lib/abilities.ts'
 
 const folder = process.env.STL_DATA_DIR ?? new URL('../../stl-hackathon-2026-grid-starter', import.meta.url).pathname
 const input = `${folder}/val`
 const output = new URL('../../data/export/', import.meta.url)
+
+/** Rounds with a replay. Only these get tracks. */
+const replays = new Set(
+  existsSync(new URL('rounds.json', output))
+    ? Object.values(JSON.parse(readFileSync(new URL('rounds.json', output), 'utf8')) as ReplayList).flatMap((list) => list.map((r) => r.round))
+    : [],
+)
 
 /** Two events for one target this close together, in seconds, are the same shot. */
 const SAME_SHOT = 0.1
@@ -58,9 +66,17 @@ interface Live {
   odin: Map<string, Odin>
   next: number
   patch: string
+  /** By player. Null for a round without a replay. */
+  tracks: Map<string, Track> | null
+  dead: Set<string>
+  kills: TracksFile['kills']
+  plant: TracksFile['plant']
+  /** Everyone's position at the last event, to notice when nothing is new. */
+  places: string
 }
 
 interface Found {
+  tracks: Record<string, TracksFile>
   targets: OperatorTargetsFile['rounds']
   teams: Record<string, Pick<ExtrasFile, 'rounds' | 'abilities' | 'shots' | 'odin'>>
 }
@@ -85,6 +101,7 @@ async function* lines(path: string, wanted: (line: Buffer) => boolean): AsyncGen
 const point = (p: { x: number; y: number }): XY => [Math.round(p.x), Math.round(p.y)]
 const onMap = (p: Feed) => p && Math.abs(p.x) < MAP_REACH && Math.abs(p.y) < MAP_REACH
 const tenth = (v: number) => Math.round(v * 10) / 10
+const hundredth = (v: number) => Math.round(v * 100) / 100
 
 /** Where each ability was used from. The rule for gaps is the same as in build_dataset.py. */
 async function readCasts(series: string) {
@@ -126,6 +143,11 @@ function startRound(series: string, game: Feed, at: number, waiting: Cast[]): Li
     key, start: at, players, planted: false, used: new Map(), hits: [], shots: [], odin, next: 0,
     casts: [...kept.values()].flat().map((c) => ({ ...c, phase: 0 })),
     patch: game.titleVersion?.name ?? '',
+    tracks: replays.has(key) ? new Map() : null,
+    dead: new Set(),
+    kills: [],
+    plant: null,
+    places: '',
   }
 }
 
@@ -139,6 +161,46 @@ function followOdins(live: Live, game: Feed, at: number) {
     for (const p of team.players ?? []) {
       const entry = live.odin.get(p.id)
       if (entry && p.alive !== false && (p.currentHealth ?? 1) > 0 && onMap(p.position)) entry[3].push([time, ...point(p.position)])
+    }
+  }
+}
+
+/** Only the players an event is about have a reliable state. The list of all players can lag behind. The same as in build_dataset.py. */
+function noteDeaths(live: Live, ends: Feed[]) {
+  for (const end of ends) {
+    const state = end?.type === 'player' ? end.state?.game : undefined
+    if (state?.currentHealth === undefined) continue
+    if (state.alive === false) live.dead.add(end.id)
+    else live.dead.delete(end.id)
+  }
+}
+
+/** Notes where everyone is at this event. The dead stay where they fell until someone revives them. */
+function followEveryone(live: Live, game: Feed, at: number) {
+  if (!live.tracks) return
+  const t = hundredth((at - live.start) / 1000)
+  // Some events repeat old positions. Ten players never all stand still, so those say nothing new.
+  const places = JSON.stringify((game?.teams ?? []).flatMap((team: Feed) => (team.players ?? []).map((p: Feed) => p.position)))
+  const isNew = places !== live.places
+  live.places = places
+  for (const team of game?.teams ?? []) {
+    for (const p of team.players ?? []) {
+      if (!onMap(p.position)) continue
+      const track = live.tracks.get(p.id) ?? { points: [], down: [] }
+      live.tracks.set(p.id, track)
+      const alive = !live.dead.has(p.id)
+      const last = track.down.at(-1)
+      const wasDown = last !== undefined && last[1] === null
+      if (wasDown && !alive) continue
+      if (!isNew && alive === !wasDown) continue
+      if (wasDown) last[1] = t
+      if (!alive) track.down.push([t, null])
+      const [x, y] = point(p.position)
+      const [before, now] = track.points.slice(-2)
+      // Several events can share a moment, and someone who stands still only needs a start and an end.
+      if (track.points.at(-1)?.[0] === t) track.points.pop()
+      else if (now && before![1] === x && before![2] === y && now[1] === x && now[2] === y) track.points.pop()
+      track.points.push([t, x, y])
     }
   }
 }
@@ -178,7 +240,7 @@ async function readSeries(file: string): Promise<Found> {
   const rounds = new Map<string, Live>()
   let live: Live | null = null
   let waiting: Cast[] | null = null
-  const wanted = (line: Buffer) => (live !== null && live.odin.size > 0 && !live.planted) || NEEDED.some((type) => line.includes(type))
+  const wanted = (line: Buffer) => Boolean(live?.tracks) || (live !== null && live.odin.size > 0 && !live.planted) || NEEDED.some((type) => line.includes(type))
   for await (const line of lines(`${input}/${file}`, wanted)) {
     const envelope: Feed = JSON.parse(line)
     const at = Date.parse(envelope.occurredAt)
@@ -194,6 +256,7 @@ async function readSeries(file: string): Promise<Found> {
         // A replayed round replaces the first try.
         rounds.set(live.key, live)
         followOdins(live, game, at)
+        followEveryone(live, game, at)
       } else if (type === 'game-!started-round' || type === 'round-!ended-freezetime') {
         if (live) rounds.delete(live.key)
         live = null
@@ -208,15 +271,30 @@ async function readSeries(file: string): Promise<Found> {
           const team = live.players.get(actor.id)?.team
           if (team) live.used.set(team, (live.used.get(team) ?? new Set()).add(target.id))
         }
-      } else if (live && type === 'player-completed-plantBomb') live.planted = true
+      } else if (live && type === 'player-completed-plantBomb') {
+        live.planted = true
+        const place = actor.state?.game?.position
+        if (onMap(place)) live.plant = [hundredth((at - live.start) / 1000), ...point(place)]
+      }
       else if (live && (type === 'player-damaged-player' || type === 'player-killed-player')) addHit(live, type, actor, target, at)
-      if (live) followOdins(live, seriesState?.games?.findLast((g: Feed) => !g.finished), at)
+      if (live && type === 'player-killed-player') {
+        // Kills with abilities don't say which one.
+        const weapon = Object.keys(actor.stateDelta?.round?.weaponKills ?? {})[0] ?? null
+        live.kills.push([hundredth((at - live.start) / 1000), actor.id, target.id, weapon])
+      }
+      if (live && type !== 'round-ended-freezetime') {
+        const game = seriesState?.games?.findLast((g: Feed) => !g.finished)
+        noteDeaths(live, [actor, target])
+        followOdins(live, game, at)
+        followEveryone(live, game, at)
+      }
     }
   }
 
-  const found: Found = { targets: {}, teams: {} }
+  const found: Found = { targets: {}, teams: {}, tracks: {} }
   for (const round of rounds.values()) {
     const { key, players, start } = round
+    if (round.tracks) found.tracks[key] = { version: 2, players: Object.fromEntries(round.tracks), kills: round.kills, plant: round.plant }
     if (round.hits.length > 0) found.targets[key] = round.hits
     const teams = [...new Set([...players.values()].map((p) => p.team))]
     for (const team of teams) {
@@ -248,6 +326,7 @@ async function main() {
   }
   const targets: Found['targets'] = {}
   const teams: Found['teams'] = {}
+  const tracks: Found['tracks'] = {}
   const waiting = [...files]
   const readers = Math.min(8, Math.max(1, availableParallelism() - 2), files.length)
   await Promise.all(
@@ -260,6 +339,7 @@ async function main() {
           reader.on('exit', () => resolve())
           reader.on('message', (found: Found) => {
             Object.assign(targets, found.targets)
+            Object.assign(tracks, found.tracks)
             for (const [team, more] of Object.entries(found.teams)) {
               const all = (teams[team] ??= { rounds: {}, abilities: [], shots: [], odin: [] })
               Object.assign(all.rounds, more.rounds)
@@ -277,12 +357,15 @@ async function main() {
       writeFile(new URL(`extras/${team}.json`, output), JSON.stringify({ version: 1, ...found } satisfies ExtrasFile)),
     ),
   )
+  await mkdir(new URL('tracks/', output), { recursive: true })
+  await Promise.all(Object.entries(tracks).map(([round, file]) => writeFile(new URL(`tracks/${round}.json`, output), JSON.stringify(file))))
   const sum = (count: (t: Found['teams'][string]) => number) => Object.values(teams).reduce((n, t) => n + count(t), 0).toLocaleString('en-US')
   console.log(
     `Read ${files.length} matches. Added for ${Object.keys(teams).length} teams: ` +
       `${sum((t) => t.abilities.filter((a) => a[1] === 0).length)} setups before the round, ` +
       `${sum((t) => t.abilities.filter((a) => a[1] === 1).length)} abilities and ${sum((t) => t.shots.length)} Operator hits after the plant, ` +
-      `${sum((t) => t.odin.length)} Odin rounds.`,
+      `${sum((t) => t.odin.length)} Odin rounds. ` +
+      `Movement for ${Object.keys(tracks).length} of ${replays.size} replays.`,
   )
 }
 

@@ -1,6 +1,6 @@
 import { withExtras, type TeamFile } from '../lib/extras.ts'
 import { withEveryReason } from '../lib/replay.ts'
-import type { ExtrasFile, Habits, LeagueFile, MapShapesFile, MapsFile, OperatorTargetsFile, Replay, ReplayList, Team } from './types.ts'
+import type { ExtrasFile, Habits, LeagueFile, MapShapesFile, MapsFile, OddsFile, OperatorTargetsFile, Replay, ReplayList, Team, TracksFile } from './types.ts'
 
 /** The only place that knows where data comes from. */
 const BASE = '/data'
@@ -81,6 +81,11 @@ export const loadOperatorTargets = () =>
     },
   )
 
+export async function loadOdds(teamId: string): Promise<OddsFile> {
+  if (!/^\d+$/.test(teamId)) throw new DataError('missing', 'That is not a team id.')
+  return load<OddsFile>(`odds/${teamId}.json`, (v) => isRecord(v) && Array.isArray(v.rounds))
+}
+
 /** Null when the file has not been generated yet. */
 export const loadLeague = (map: string) =>
   load<LeagueFile>(`league/${map}.json`, (v) => isRecord(v) && v.version === 1 && Array.isArray(v.uses)).catch((error: unknown) => {
@@ -100,11 +105,24 @@ const loadExtras = (teamId: string) =>
 
 export const loadReplayList = () => load<ReplayList>('rounds.json', isRecord)
 
-export const loadReplay = (round: string) =>
-  load<Replay>(
-    `rounds/${round}.json`,
-    (v) => isRecord(v) && [v.players, v.snapshots].every((list) => Array.isArray(list) && list.length > 0),
-  ).then(withEveryReason)
+/** Null when the file has not been generated yet. */
+const loadTracks = (round: string) =>
+  load<TracksFile>(`tracks/${round}.json`, (v) => isRecord(v) && v.version === 2 && isRecord(v.players)).catch((error: unknown) => {
+    // A file from an older version of the script is treated as missing.
+    if (error instanceof DataError && error.kind !== 'network') return null
+    throw error
+  })
+
+export async function loadReplay(round: string): Promise<Replay> {
+  const [replay, tracks] = await Promise.all([
+    load<Replay>(
+      `rounds/${round}.json`,
+      (v) => isRecord(v) && [v.players, v.snapshots].every((list) => Array.isArray(list) && list.length > 0),
+    ),
+    loadTracks(round),
+  ])
+  return { ...withEveryReason(replay), tracks }
+}
 
 const teams = new Map<string, Promise<Habits>>()
 

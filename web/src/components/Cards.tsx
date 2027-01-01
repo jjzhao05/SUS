@@ -10,20 +10,10 @@ import {
 import type { SideFilter } from '../lib/params.ts'
 import type { Spot } from '../lib/spots.ts'
 import { outOf, percent } from '../lib/stats.ts'
+import { Agent } from './Agent.tsx'
+import { Meter } from './ui.tsx'
 
 type NamedSpot = Spot & { label: string }
-
-/** Ten squares. The count and percentage beside it carry the exact value. */
-function Blocks({ share }: { share: number }) {
-  const filled = Math.round(share * 10)
-  return (
-    <span className="blocks" aria-hidden="true">
-      {Array.from({ length: 10 }, (_, i) => (
-        <i key={i} data-on={i < filled || undefined} />
-      ))}
-    </span>
-  )
-}
 
 interface TopSpotsProps {
   spots: NamedSpot[]
@@ -40,11 +30,13 @@ export function TopSpots({ spots, total, others, chosen, onChoose }: TopSpotsPro
       {spots.map((spot, i) => (
         <li key={i}>
           <button type="button" aria-pressed={chosen === i + 1} onClick={() => onChoose(chosen === i + 1 ? null : i + 1)}>
-            <span className="spot-number">{i + 1}</span>
-            <b>{spot.label}</b>
-            <span className="muted">{outOf(spot.count, total)}</span>
-            <Blocks share={spot.count / total} />
-            <strong className="spot-percent">{percent(spot.count, total)}</strong>
+            <b>
+              {i + 1}. {spot.label}
+            </b>
+            <span>
+              <strong>{percent(spot.count, total)}</strong> <span className="muted">{outOf(spot.count, total)}</span>
+            </span>
+            <Meter share={spot.count / total} compare={others?.[i] && others[i].whole >= LEAGUE_ROUNDS ? rate(others[i]) : null} />
             {others?.[i] && others[i].whole >= LEAGUE_ROUNDS && (
               <span className="spot-others" data-unusual={standsOut({ part: spot.count, whole: total }, others[i], UNUSUAL) || undefined}>
                 Other teams {percent(others[i].part, others[i].whole)}
@@ -69,6 +61,7 @@ export function Forward({ mine, others }: { mine: Share; others: Share }) {
         <Percent {...mine} />
         <span>Other teams {percent(others.part, others.whole)}</span>
       </p>
+      <Meter share={rate(mine)} compare={rate(others)} />
       <p className="muted">Rounds on ground attackers usually hold</p>
     </section>
   )
@@ -259,7 +252,7 @@ export function Carriers({ entries, sample, habits, weapon, label, children }: C
                 {who.map((c) => (
                   <tr key={c.player + c.agent}>
                     <th scope="row">
-                      {label(c.player)} <span className="muted">{readable(c.agent)}</span>
+                      {label(c.player)} <span className="muted"><Agent agent={c.agent} /></span>
                     </th>
                     <td>{c.rounds}</td>
                     <td>{c.kills}</td>
