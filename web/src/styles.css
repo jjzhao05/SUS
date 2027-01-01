@@ -30,8 +30,8 @@
   --map-steel: #3d6a94;
   --map-coral: #f56b6b;
   /* The two sides on Replay. */
-  --attack: #e5484d;
-  --defend: #3b8fe0;
+  --attack: #f56b6b;
+  --defend: #7cc4f5;
 }
 
 *,
@@ -137,10 +137,15 @@ button {
   border-bottom: 1px solid var(--line);
 }
 .brand {
-  color: inherit;
-  font-size: 17px;
-  font-weight: 700;
-  text-decoration: none;
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+}
+.logo {
+  display: block;
+  width: 27px;
+  height: 28px;
 }
 .steps {
   display: flex;
@@ -151,6 +156,93 @@ button {
   margin-left: auto;
   color: var(--sky);
   font-size: 15px;
+}
+.viewing {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-left: auto;
+}
+.viewing > b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.viewing + .change-opponent {
+  margin-left: 0;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+  line-height: 22px;
+  padding-block: 0;
+}
+.map-menu {
+  position: relative;
+  flex: none;
+  margin-left: 3px;
+}
+.map-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.map-menu button:hover,
+.map-menu button[aria-expanded='true'] {
+  border-color: var(--muted);
+}
+.map-menu svg {
+  width: 11px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-menu ul {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 212px;
+  max-height: min(500px, calc(100dvh - 70px));
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--raised);
+}
+.map-menu li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+.map-menu li b {
+  font-weight: 600;
+}
+.map-menu li[aria-selected='true'] b {
+  color: var(--sky);
+}
+.map-menu li small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.map-menu li[data-active] {
+  background: var(--accent-soft);
+}
+.map-menu li[data-active] small {
+  color: var(--text);
 }
 .step {
   display: flex;
@@ -554,10 +646,6 @@ h1 {
   padding: 0 24px;
   background: var(--page);
 }
-.header-home .brand {
-  padding: 0;
-  font-weight: 700;
-}
 .header-home .text-button,
 .dock .text-button {
   min-height: 44px;
@@ -718,11 +806,11 @@ svg.ability-icon {
   justify-content: space-between;
   gap: 24px;
   min-height: var(--view);
-  padding: 112px 24px 24px;
+  padding: 112px 24px 24px 72px;
 }
 .home h1 {
-  max-width: 9.2em;
-  font-size: clamp(36px, min(4.4vw, 8.2svh), 72px);
+  max-width: 7em;
+  font-size: clamp(36px, min(4.4vw, 8.7svh), 72px);
   font-weight: 700;
   line-height: 1.04;
   letter-spacing: -0.025em;
@@ -750,6 +838,7 @@ svg.ability-icon {
 .dock {
   display: flex;
   flex-direction: column;
+  width: min(740px, 100%);
   gap: 10px;
   padding: 20px;
   border: 1px solid var(--edge);
@@ -759,7 +848,7 @@ svg.ability-icon {
 }
 .dock-fields {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1.1fr 1fr auto;
+  grid-template-columns: 1.3fr 1fr auto;
   align-items: end;
   gap: 14px;
 }
@@ -1412,11 +1501,6 @@ svg.ability-icon {
 .stage-marks .map-site {
   color: rgb(15 15 15 / 65%);
   font: 500 38px/1 var(--sans);
-}
-/* A letter without room on the floor would be dark on dark. */
-.stage-marks .map-site[data-off] {
-  color: var(--text);
-  text-shadow: 0 0 4px rgb(0 0 0 / 80%);
 }
 /* Size and position come from ZoomMap.tsx. */
 .stage-marks .map-place {
@@ -2091,15 +2175,16 @@ svg.ability-icon {
   }
 }
 
-/* One below the other: map, details, filters. */
-@media (max-width: 620px) {
+/* The steps get their own row, so the team and the map fit. */
+@media (max-width: 800px) {
+  :root {
+    --header: 87px;
+  }
   .header:not(.header-home) {
     flex-wrap: wrap;
-    height: auto;
+    align-content: flex-start;
+    gap: 0 12px;
     padding: 0 14px;
-  }
-  .header:not(.header-home) .brand {
-    line-height: 44px;
   }
   .header nav {
     order: 1;
@@ -2114,6 +2199,19 @@ svg.ability-icon {
     padding: 2px 4px 0;
     font-size: 14px;
   }
+  /* Starts at no width, so a long name is cut short instead of moving to another row. */
+  .viewing {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+  .viewing + .change-opponent {
+    padding-left: 0;
+    border: 0;
+  }
+}
+
+/* One below the other: map, details, filters. */
+@media (max-width: 620px) {
   .panes {
     display: flex;
     flex-direction: column;
@@ -2343,18 +2441,15 @@ svg.ability-icon {
   display: inline-grid;
   flex: none;
   place-items: center;
-  border: 2px solid var(--attack);
-  border-radius: 6px;
   background: var(--attack);
   color: #fff;
   font: 700 10px/1 var(--sans);
 }
 .face[data-side='defense'] {
-  border-color: var(--defend);
   background: var(--defend);
 }
 .face .agent-picture {
-  border-radius: 4px;
+  border-radius: 0;
   background: none;
 }
 .death-mark {
@@ -2375,7 +2470,7 @@ svg.ability-icon {
   stroke-width: 4.5;
 }
 .head .face {
-  box-shadow: 0 0 0 1px rgb(14 17 22 / 80%);
+  box-shadow: 0 0 0 2px #0b1520;
 }
 .head,
 .fallen {
@@ -2386,7 +2481,8 @@ svg.ability-icon {
   box-shadow: 0 0 0 2px #fff;
 }
 .head[data-seen] .face {
-  border-style: dashed;
+  outline: 2px dashed var(--attack);
+  outline-offset: -2px;
   background: rgb(14 17 22 / 55%);
 }
 .head[data-seen] .agent-picture {
@@ -2433,18 +2529,34 @@ svg.ability-icon {
 }
 .spike {
   display: block;
-  width: 11px;
-  height: 11px;
-  border: 1.5px solid var(--page);
-  background: #fff;
-  rotate: 45deg;
+  flex: none;
+  width: 24px;
+  height: 23px;
+  fill: #14181d;
+}
+.spike-edge {
+  stroke: #14181d;
+  stroke-width: 9;
+  stroke-linejoin: round;
+}
+.spike-body {
+  fill: #ffe93b;
+}
+.spike-gap {
+  stroke: #14181d;
+  stroke-width: 3;
+}
+.spike-core {
+  fill: none;
+  stroke: #ffe93b;
+  stroke-width: 4;
 }
 .head .spike {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 9px;
-  height: 9px;
+  right: -8px;
+  bottom: -8px;
+  width: 19px;
+  height: 18px;
 }
 .smoke-cloud {
   display: grid;
@@ -2542,9 +2654,6 @@ svg.ability-icon {
 }
 .odds-head .map-key {
   gap: 0 14px;
-}
-.map-key .spike {
-  border-radius: 0;
 }
 .odds-chart {
   position: relative;
@@ -3167,12 +3276,24 @@ textarea::placeholder {
   }
 }
 
-@media (max-width: 1000px) {
-  .dock-fields {
-    grid-template-columns: 1fr 1fr;
+/* Leaves room for the map beside the text, and then beside the form. */
+@media (max-width: 1099px) {
+  .home-lead {
+    max-width: 320px;
   }
-  .dock-fields > .button {
-    grid-column: 1 / -1;
+}
+@media (min-width: 1100px) and (max-width: 1440px) {
+  .dock {
+    width: 51.4vw;
+  }
+}
+@media (min-width: 821px) and (max-height: 680px) {
+  .home-hero {
+    padding-top: 80px;
+  }
+  .home h1 {
+    max-width: 9.2em;
+    font-size: clamp(32px, min(4.4vw, 7svh), 48px);
   }
 }
 
@@ -3185,7 +3306,7 @@ textarea::placeholder {
 /* HomeMap.tsx has the same width, for the map. */
 @media (max-width: 820px) {
   .home-hero {
-    min-height: max(var(--view), 905px);
+    min-height: max(var(--view), 823px);
     padding: 76px 24px 14px;
   }
   .home h1 {
@@ -3193,13 +3314,19 @@ textarea::placeholder {
     font-size: 33px;
   }
   .home-lead {
+    max-width: 420px;
     font-size: 15px;
   }
   .dock {
+    width: 100%;
     padding: 14px;
   }
   .dock-fields {
+    grid-template-columns: 1fr 1fr;
     gap: 10px;
+  }
+  .dock-fields > .button {
+    grid-column: 1 / -1;
   }
   .dock-recent {
     display: none !important;

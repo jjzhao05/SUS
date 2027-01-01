@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { AbilityIcon } from '../components/AbilityIcon.tsx'
 import { MatchFilter, matchesText, ReportFrame, ReportPage, type ReportData } from '../components/Report.tsx'
@@ -38,7 +38,7 @@ function usually(times: number[]): string {
 const signName = (sign: Sign) => `${readable(sign.ability)} near ${sign.near}`
 
 function Sites({ habits, map, info, shapes, params }: ReportData) {
-  const [, setSearch] = useSearchParams()
+  const [search, setSearch] = useSearchParams()
   const odds = useResource(habits.team, loadOdds)
   const { matches, time } = params
   const names = useMemo(() => (Object.keys(info.sites) as SiteName[]).sort(), [info])
@@ -69,8 +69,15 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
   const mapHandle = useRef<SiteMapHandle>(null)
   const rightPanel = useRef<HTMLElement>(null)
 
-  const change = (next: Partial<ReportParams>, replace = false) =>
-    setSearch(toSearch({ ...params, map, sign: sign && signKey(sign), site: open, ...next }), { preventScrollReset: true, replace })
+  // The link always says what is shown, as on Habits.
+  const shown: ReportParams = { ...params, map, sign: sign && signKey(sign), site: open }
+  const link = toSearch(shown)
+  const current = `?${search}`
+  useEffect(() => {
+    if (link !== current) setSearch(link, { replace: true, preventScrollReset: true })
+  }, [link, current, setSearch])
+
+  const change = (next: Partial<ReportParams>, replace = false) => setSearch(toSearch({ ...shown, ...next }), { preventScrollReset: true, replace })
   function choose(site: SiteName | null) {
     change({ site })
     rightPanel.current?.scrollTo(0, 0)
@@ -90,8 +97,6 @@ function Sites({ habits, map, info, shapes, params }: ReportData) {
   return (
     <ReportFrame
       title="Which site will they attack?"
-      team={habits.name}
-      map={map}
       basis={`${matchesText(matches, sample.matches)}, ${count(sample.rounds.length, 'attack round')}`}
       detailsRef={rightPanel}
       filters={

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { DataError, loadHabits, loadMaps, loadMapShapes, loadOperatorTargets } from '../data/source.ts'
 import type { Habits, MapInfo, MapsFile, MapShapesFile, OperatorTargetsFile } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
-import { mapsPlayed } from '../lib/filters.ts'
+import { mapShown, mapsPlayed } from '../lib/filters.ts'
 import { count, readable } from '../lib/names.ts'
 import { parseParams, type MatchWindow, type ReportParams } from '../lib/params.ts'
 import { Segments } from './Choices.tsx'
@@ -82,8 +82,7 @@ export function ReportPage({ name, children }: { name: string; children: (data: 
       </Shell>
     )
   }
-  const played = mapsPlayed(habits.data)
-  const map = played.find((m) => m.map === params.map)?.map ?? played[0]?.map
+  const map = mapShown(mapsPlayed(habits.data), params.map)
   const info = map && maps.data[0][map]
   if (!map || !info) {
     return (
@@ -104,8 +103,6 @@ let kept: Sizes = { left: null, right: null, below: null }
 interface FrameProps {
   /** The question this page answers. */
   title: string
-  team: string
-  map: string
   /** How much the page is based on. */
   basis: string
   filters: ReactNode
@@ -116,7 +113,7 @@ interface FrameProps {
 }
 
 /** Filters, map and details side by side. */
-export function ReportFrame({ title, team, map, basis, filters, middle, details, detailsRef }: FrameProps) {
+export function ReportFrame({ title, basis, filters, middle, details, detailsRef }: FrameProps) {
   const [sizes, setSizes] = useState(kept)
   const below = useMedia('(max-width: 940px)')
   const resize = (panel: keyof Sizes, size: number | null) => {
@@ -129,11 +126,7 @@ export function ReportFrame({ title, team, map, basis, filters, middle, details,
       <section className="pane-left" aria-label="Filters">
         <div>
           <h1>{title}</h1>
-          <p className="muted">
-            {team} on {readable(map)}
-            <br />
-            {basis}
-          </p>
+          <p className="muted">{basis}</p>
         </div>
         {filters}
       </section>

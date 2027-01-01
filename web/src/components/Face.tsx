@@ -2,11 +2,11 @@ import type { Side } from '../data/types.ts'
 import { readable } from '../lib/names.ts'
 import { AgentPicture } from './Agent.tsx'
 
-/** An agent's head on a red square for attackers, or a blue one for defenders. */
+/** An agent's head on a red square for attackers, or a blue one for defenders. The home page draws the same box on its map. */
 export function Face({ agent, side, size }: { agent: string; side: Side; size: number }) {
   return (
     <span className="face" data-side={side} style={{ width: size, height: size }}>
-      <AgentPicture agent={agent} size={size - 4} fallback={readable(agent).slice(0, 2)} />
+      <AgentPicture agent={agent} size={size} fallback={readable(agent).slice(0, 2)} />
     </span>
   )
 }

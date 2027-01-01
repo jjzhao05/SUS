@@ -57,7 +57,7 @@ python replays.py --per-team 10
 
 This writes `teams.json`, `maps.json` and `habits/<team id>.json`, then `rounds.json` and `rounds/<round id>.json` for the Replay page. The replays need the trained model and take a few hours. Sites also reads `odds/<team id>.json`. Those files come with the full export; the script that makes them (`odds.py`) isn't in this branch.
 
-3. From `web/`, run `npm run maps`. It traces the walls and plant zones from where players walked and planted in `data/processed/`, and writes `data/export/map-shapes.json`. Run it again whenever the export changes. Without that file the app still works, but shows a plain grid.
+3. From `web/`, run `npm run maps`. It downloads the game's minimaps to `data/minimaps/` once, traces the walls, boxes and plant zones, and writes `data/export/map-shapes.json`. It only needs to run again when a map changes. Without that file the app still works, but shows a plain grid.
 
 4. From `web/`, run `npm run events`. It takes about a minute and reads what the Python export leaves out from the match events: traps placed before the round, abilities and Operator hits after the plant, the Odin, patches, agents, and where players stood when an Operator hit them, and how everyone moved in the rounds with a replay. It writes `data/export/extras/`, `data/export/tracks/` and `data/export/operator-targets.json`. Without them the app still works, with fewer filters and choppier replays. Run it again when `rounds.json` changes.
 
@@ -113,7 +113,7 @@ The folder only has files made by our own scripts. The organizers allow showing 
 - `src/lib/callouts.ts`: location names, from the public list at valorant-api.com
 - `src/lib/teleporters.ts`: the teleporter lines on Bind, laid out like the game's minimap
 - `src/lib/labels.ts`: places the names on the floor without overlaps
-- `src/lib/traceMap.ts`: turns recorded positions into walls, boxes and plant zones
+- `src/lib/traceMap.ts`: turns a minimap into walls, boxes and plant zones
 - `src/components/Picker.tsx`: every dropdown. Pins are kept in the browser by `src/lib/pins.ts`
 - `server/matchData.ts`: serves `data/export` at `/data`, read-only
 - `scripts/build-map-shapes.ts`: builds the map shapes
@@ -149,19 +149,22 @@ SUS (Site Under Siege) is a working name. To change it, edit `APP_NAME` and `APP
 - **Replay odds:** the chance that the attackers show up next at each site, updated every 2 seconds.
 - **Movement in replays:** the match events say where everyone is every 1 to 2 seconds, sometimes less often. Players pass through each of those real positions at the right time. The path in between is the shortest way around the walls, so it is a guess. Someone who covers more ground than anyone can run fades out and in again, as after a teleport. A few events arrive late with old positions and are skipped.
 - **Player cards:** the bar and the percentage are the player's share of all uses shown. For the Operator and the Odin, they are the share of all rounds in which the player started with it.
-- **End of a replay:** the replay stops at the plant. A round without a plant plays until it is won.
+- **End of a replay:** the replay stops at the plant. A round without a plant plays until it is won. The result names the last site they reached, and the odds beside it are from when they were last there. Later odds are about where they'd go next.
 - **Kills:** a white ring around the killer, an X where a player died (red for attackers, blue for defenders), and a list beside the map. There is no line between them: the map only shows where players can walk, not what blocks a shot.
 - **Big moments:** a site's odds moved at least 20 points within 4 seconds. One within a second of the plant is left out. The limits are in `src/config.ts`.
 - **Reasons:** compared with the usual odds on that map at that time. They show what the model used, not why the team went there. The small text under a reason comes from the match data, not from the model.
 - **Smokes in replays:** drawn at the estimated landing spot. How long they last and how wide they are is approximate, set in `src/config.ts`. Walls are left out, because the data doesn't have their shape.
-- **What defenders knew:** attackers only where they last traded damage, with a dashed outline and how long ago that was. Who has the spike and what attackers use stays hidden, except smokes. Real defenders also hear and see players, which the data doesn't have.
+- **Defender view:** the replay starts in this view. It shows attackers only where they last traded damage, with a dashed outline and how long ago that was. Who has the spike and what attackers use stays hidden, except smokes. Real defenders also hear and see players, which the data doesn't have.
 - **Fair test or not:** each replay says whether the model learned from that round. Only rounds it never saw show how good it is.
 - **Only recorded data:** the export also has landing estimates for some abilities. Habits, the replays and Sites use them, and label them as estimates. The app can show which way the player aimed, for abilities that go that way.
+
+- **Maps:** traced from the game's minimaps, in the version that the recorded positions fit best. Riot has changed Abyss, Corrode and Pearl since most of these matches, so their older versions are used. The versions are listed in `scripts/build-map-shapes.ts`.
 
 ## Data sources
 
 - Match data: GRID and Cloud9, from the hackathon's data repo
 - Location names, agent pictures and ability icons: valorant-api.com. The pictures and icons belong to Riot Games. They are in `src/assets/agents/` and `src/assets/abilities/`, so the app doesn't load them from that site
+- Minimaps: the VALORANT wiki at valorant.fandom.com. They belong to Riot Games. Only the traced lines are used, and both stay in `data/`
 
 ## Fonts
 

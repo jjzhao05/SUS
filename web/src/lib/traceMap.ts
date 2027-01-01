@@ -1,124 +1,126 @@
 import type { XY } from '../data/types.ts'
-import {
-  above, areas, blur, close, createGrid, dropSmall, edges, fillHoles, mapGrid, open, rectangleAround, straighten,
-  type Grid, type WallRules,
-} from './outline.ts'
+import { areas, close, createGrid, dropSmall, edges, fillHoles, grow, mapGrid, shrink, simplify, straighten, type Grid, type WallRules } from './outline.ts'
 
-/** Turns recorded positions into a map drawing. All sizes are in grid squares. */
-export interface Recorded {
-  /** How often a player was recorded in each square. */
-  visits: Grid
-  /** The same, with the straight lines between records filled in. Those can cut corners, so walls don't use them. */
-  paths: Grid
-  /** Spike plants. */
-  plants: Grid
+/** A picture as red, green, blue and alpha for each pixel, row by row. */
+export interface Picture {
+  width: number
+  height: number
+  data: Uint8Array
 }
 
-const WALLS: WallRules = { tolerance: 1.7, slant: 9, step: 2 }
-/** Spawns are seen less clearly than the rest, so their outline is simpler. */
-const ZONES: WallRules = { tolerance: 3, slant: 14, step: 4 }
+/** All sizes below are in pixels of a minimap this wide. */
+const WIDTH = 1024
+/** Walls are drawn in white, and the edges of boxes and ledges in light gray. The floor is darker. */
+const WHITE = 232
+const LIGHT = 186
+/** Smaller pictures blur those thin lines. */
+const LIGHT_SMALL = 160
+/** Areas of floor smaller than this are specks. */
+const SMALLEST_FLOOR = 60
+/** Smaller holes are specks too. Thin pillars are larger. */
+const SMALLEST_HOLE = 3
+const SMALLEST_BOX = 9
+/** Lines shorter than this are where other lines meet. */
+const SHORTEST_LINE = 11
+const SMALLEST_ZONE = 250
+/** Boxes that stand in a plant zone hide parts of it up to twice this wide. */
+const BOX_IN_ZONE = 14
 
-/** Rarely walked floor has gaps between the records. The fewer visits per walked square, the wider the gaps to fill. */
-const GAPS = [
-  { visits: 1.2, fill: 7, paths: true },
-  { visits: 1.4, fill: 4, paths: false },
-  { visits: 2, fill: 2, paths: false },
-  { visits: Infinity, fill: 1, paths: false },
-]
-/** Holes up to this size are boxes standing on the floor. Larger ones are walls. */
-const LARGEST_HOLE = 260
-/** Smaller holes are missing records. */
-const SMALLEST_HOLE = 14
-const LARGEST_BOX = 1000
-const SMALLEST_BOX = 26
+/** How far a line may be from the pixels it follows. Slanted lines are drawn as small steps of one pixel. In real pixels. */
+const TOLERANCE = 1.6
+const WALLS: Omit<WallRules, 'tolerance'> = { flat: 0.6, straight: 7, step: 0.8 }
 
-/** Squares with other walked squares close by. One alone is a glitch, not floor. */
-function walkedArea(counts: Grid, share: number): Grid {
-  const touched = above(counts, 0)
-  const nearby = blur(touched, 2)
-  return mapGrid(touched, (v, i) => (v && nearby.data[i]! > share ? 1 : 0))
+/** One area on a small grid of its own, with some room around it. `long` is its size from corner to corner. */
+function cutOut(area: number[], height: number, room: number): { grid: Grid; x0: number; y0: number; long: number } {
+  let [x0, x1, y0, y1] = [Infinity, 0, Infinity, 0]
+  for (const i of area) {
+    const [x, y] = [Math.floor(i / height), i % height]
+    ;[x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)]
+  }
+  const long = Math.hypot(x1 - x0, y1 - y0)
+  ;[x0, y0] = [Math.max(0, x0 - room), Math.max(0, y0 - room)]
+  const grid = createGrid(x1 - x0 + 1 + room, y1 - y0 + 1 + room)
+  for (const i of area) grid.data[(Math.floor(i / height) - x0) * grid.ny + (i % height) - y0] = 1
+  return { grid, x0, y0, long }
 }
 
-export function traceFloor({ visits, paths }: Recorded, sparse: boolean): Grid {
-  if (sparse) return fillHoles(dropSmall(open(close(walkedArea(paths, 0.07), 5), 2), 600), 400)
-  const solid = walkedArea(visits, 0.07)
-  const joined = walkedArea(paths, 0.12)
-  const both = mapGrid(solid, (v, i) => Math.max(v, joined.data[i]!))
-
-  const often = blur(mapGrid(visits, (n) => Math.min(n, 10)), 5)
-  const reach = blur(above(visits, 0), 5)
-  const closed = GAPS.map((gap) => (gap.paths ? open(close(both, gap.fill), 3) : close(solid, gap.fill)))
-  const floor = mapGrid(solid, (_, i) => {
-    const each = reach.data[i]! > 0.005 ? often.data[i]! / reach.data[i]! : 1
-    return closed[GAPS.findIndex((g) => each <= g.visits)]!.data[i]!
-  })
-  return fillHoles(dropSmall(open(floor, 1), 600), SMALLEST_HOLE)
-}
-
-/** Boxes: small holes in the floor, and patches with clear edges that players rarely climb onto. */
-export function traceBoxes(visits: Grid, floor: Grid): { floor: Grid; boxes: XY[][] } {
-  const whole = fillHoles(floor, LARGEST_HOLE)
-  const capped = mapGrid(visits, (n) => Math.min(n, 60))
-  const level = blur(capped, 0.8)
-  const around = blur(capped, 9)
-  const room = blur(whole, 9)
-  const quiet = mapGrid(whole, (v, i) => {
-    const usual = around.data[i]! / Math.max(room.data[i]!, 0.05)
-    return v && (!floor.data[i] || (usual > 1.2 && level.data[i]! < 0.4 * usual)) ? 1 : 0
-  })
-
-  const { nx, ny } = whole
-  const boxes: XY[][] = []
-  for (const area of areas(open(close(quiet, 1), 1))) {
-    if (area.length < SMALLEST_BOX || area.length > LARGEST_BOX) continue
-    const own = new Set(area)
-    let inside = 0
-    const rim = new Set<number>()
-    for (const i of area) {
-      inside += level.data[i]!
-      const [x, y] = [Math.floor(i / ny), i % ny]
-      for (let ix = Math.max(0, x - 2); ix <= Math.min(nx - 1, x + 2); ix++) {
-        for (let iy = Math.max(0, y - 2); iy <= Math.min(ny - 1, y + 2); iy++) {
-          const next = ix * ny + iy
-          if (!own.has(next)) rim.add(next)
-        }
+/** Turns a minimap from the game into closed lines, in pixels of that picture. */
+export function traceMap({ width, height, data }: Picture): { walls: XY[][]; boxes: XY[][]; plants: XY[][] } {
+  const scale = width / WIDTH
+  const near = Math.max(1, Math.round(scale))
+  const rules = { tolerance: TOLERANCE, flat: WALLS.flat * scale, straight: WALLS.straight * scale, step: WALLS.step * scale }
+  const mask = (test: (r: number, g: number, b: number) => boolean): Grid => {
+    const grid = createGrid(width, height)
+    for (let x = 0; x < width; x++) {
+      for (let y = 0; y < height; y++) {
+        const i = (y * width + x) * 4
+        if (data[i + 3]! >= 200 && test(data[i]!, data[i + 1]!, data[i + 2]!)) grid.data[x * height + y] = 1
       }
     }
-    const beside = [...rim].filter((i) => whole.data[i])
-    const outside = beside.reduce((sum, i) => sum + level.data[i]!, 0) / beside.length
-    // A box has a sharp edge: just outside it, players pass far more often. Most of a box is not against a wall.
-    if (beside.length < 0.3 * rim.size || outside < 2.4 * (inside / area.length)) continue
-    const { corners, filled } = rectangleAround(area.map((i) => [Math.floor(i / ny), i % ny]))
-    if (filled > 0.68) boxes.push(corners)
+    return grid
   }
-  return { floor: whole, boxes }
-}
+  const both = (a: Grid, b: Grid) => mapGrid(a, (v, i) => (v && b.data[i] ? 1 : 0))
+  const without = (a: Grid, b: Grid) => mapGrid(a, (v, i) => (v && !b.data[i] ? 1 : 0))
 
-/** Plant zones are rectangles in most places, so a zone that nearly fills its rectangle becomes one. */
-export function traceZones(plants: Grid, floor: Grid, sparse: boolean): XY[][] {
-  const { nx, ny } = plants
-  const nearby = blur(above(plants, 0), 6)
-  const usual = mapGrid(plants, (n, i) => (n && nearby.data[i]! > (sparse ? 0.004 : 0.01) ? 1 : 0))
-  const zones = createGrid(nx, ny)
-  for (const area of areas(open(close(usual, 14), 2))) {
-    if (area.length < 150) continue
-    const xs = area.map((i) => Math.floor(i / ny))
-    const ys = area.map((i) => i % ny)
-    const [x0, x1] = [xs.reduce((a, b) => Math.min(a, b)), xs.reduce((a, b) => Math.max(a, b))]
-    const [y0, y1] = [ys.reduce((a, b) => Math.min(a, b)), ys.reduce((a, b) => Math.max(a, b))]
-    if (area.length > 0.62 * (x1 - x0 + 1) * (y1 - y0 + 1)) {
-      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) zones.data[x * ny + y] = 1
-    } else for (const i of area) zones.data[i] = 1
+  // Bind has green teleporter lines. Where one crosses a corridor, the floor goes on below it.
+  const green = mask((r, g) => g - r > 40)
+  const dark = mask((r, g, b) => g - r <= 40 && Math.min(r, g, b) < WHITE)
+  const crossed = green.data.some((v) => v) ? both(close(dark, 7 * near), green) : green
+  const open = mapGrid(dark, (v, i) => Math.max(v, crossed.data[i]!))
+
+  // Only what is wider than a line, so the soft edges of the ziplines on Fracture don't become floor.
+  const wide = grow(shrink(open, near), near)
+  // One pixel more on every side reaches the middle of the white line.
+  const floor = fillHoles(dropSmall(grow(wide, near), SMALLEST_FLOOR * scale * scale), SMALLEST_HOLE * scale * scale)
+  const walls = edges(floor).map((ring) => straighten(ring, rules)).filter((ring) => ring.length > 2)
+
+  const limit = scale < 2 ? LIGHT_SMALL : LIGHT
+  const wall = grow(mapGrid(floor, (v) => 1 - v), 2 * near)
+  // White lines too thin to be a wall count as ledges.
+  const light = mapGrid(
+    mask((r, g, b) => g - r <= 40 && Math.min(r, g, b) >= limit),
+    (v, i) => (v && (open.data[i] || !wall.data[i]) ? 1 : 0),
+  )
+  const parts = areas(without(both(open, floor), light)).sort((a, b) => b.length - a.length)
+  const boxes: XY[][] = []
+  const drawn = createGrid(width, height)
+  for (const part of parts.slice(1)) {
+    if (part.length < SMALLEST_BOX * scale * scale) continue
+    const { grid: box, x0, y0 } = cutOut(part, height, 3 * near)
+    const whole = grow(box, near)
+    const rim = without(whole, box)
+    const place = (i: number) => (Math.floor(i / box.ny) + x0) * height + (i % box.ny) + y0
+    let [size, gray] = [0, 0]
+    rim.data.forEach((v, i) => {
+      if (!v) return
+      size++
+      if (light.data[place(i)]) gray++
+    })
+    // Without a gray edge it is a part of the floor between walls.
+    if (gray < 0.2 * size) continue
+    for (const ring of edges(whole)) {
+      const line = straighten(ring, rules)
+      if (line.length > 2) boxes.push(line.map(([x, y]): XY => [x + x0, y + y0]))
+    }
+    grow(rim, near).data.forEach((v, i) => v && (drawn.data[place(i)] = 1))
   }
-  const inside = mapGrid(fillHoles(zones, 5000), (v, i) => v * floor.data[i]!)
-  return outlines(dropSmall(inside, 100), ZONES)
-}
+  // Ledges: gray lines that don't go all the way around something.
+  const beside = grow(mapGrid(floor, (v, i) => (v && (open.data[i] || light.data[i]) ? 0 : 1)), 2 * near)
+  for (const line of areas(without(without(light, drawn), beside))) {
+    const { grid, x0, y0, long } = cutOut(line, height, 1)
+    if (long < SHORTEST_LINE * scale) continue
+    for (const ring of edges(grid)) {
+      const simple = simplify(ring, rules.tolerance)
+      // A line of a single pixel has no sides left after that.
+      const thin = simple.length > 2 ? simple : simplify(ring, 0.5)
+      if (thin.length > 2) boxes.push(thin.map(([x, y]): XY => [x + x0, y + y0]))
+    }
+  }
 
-const outlines = (mask: Grid, rules: WallRules) =>
-  edges(mask).map((ring) => straighten(ring, rules)).filter((ring) => ring.length > 2)
-
-export function traceMap(recorded: Recorded, sparse: boolean): { walls: XY[][]; boxes: XY[][]; plants: XY[][] } {
-  const traced = traceFloor(recorded, sparse)
-  const { floor, boxes } = sparse ? { floor: traced, boxes: [] } : traceBoxes(recorded.visits, traced)
-  return { walls: outlines(floor, WALLS), boxes, plants: traceZones(recorded.plants, floor, sparse) }
+  const yellow = mask((r, g, b) => Math.min(r, g) - b > 12 && g - r <= 40)
+  const zones = both(fillHoles(close(yellow, BOX_IN_ZONE * near), 4000 * scale * scale), floor)
+  const plants = edges(grow(dropSmall(shrink(zones, near), SMALLEST_ZONE * scale * scale), near))
+    .map((ring) => straighten(ring, rules))
+    .filter((ring) => ring.length > 2)
+  return { walls, boxes, plants }
 }

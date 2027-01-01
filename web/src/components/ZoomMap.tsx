@@ -240,7 +240,7 @@ export function MapStage({
   }, [shape, width, height, toScreen])
   const letters = useMemo(() => siteLetters(info, shape?.plants ?? [], map), [info, shape, map])
   // Worked out for the whole map, never for the current view.
-  const letterSpots = useMemo((): (Locked & { off: boolean })[] => {
+  const letterSpots = useMemo((): Locked[] => {
     if (own || size.width === 0) return []
     const share = (rect: Rect) => {
       const k = (floor?.k ?? 0) / fit
@@ -249,10 +249,10 @@ export function MapStage({
     const badges = badgesAt(1).map((b) => ({ ...b, x: b.x + rest.x, y: b.y + rest.y }))
     return placeLetters(
       letters.map(({ name, xy }) => ({ name, ...atRest(xy) })),
-      width * fit < 430 ? 28 : 38,
+      width * fit < 430 ? 22 : 38,
       Math.max(44, width * fit * 0.075),
       { badges, area: size, floor: share, taken: controls },
-    ).map((l) => ({ ...lock(l), off: share(l) < 0.8 }))
+    ).map(lock)
   }, [own, badgesAt, size, controls, floor, letters, projection])
   const nameSpots = useMemo(() => {
     if (!names || size.width === 0) return []
@@ -413,7 +413,7 @@ export function MapStage({
       <div className="stage-marks">
         {/* Below the badges, because a badge can come over a letter while zoomed in. */}
         {unlock(letterSpots).map((l) => (
-          <span key={l.lines[0]} className="map-site" data-off={l.off || undefined} style={{ left: l.x + l.width / 2, top: l.y + l.height / 2, fontSize: l.height }} aria-hidden="true">
+          <span key={l.lines[0]} className="map-site" style={{ left: l.x + l.width / 2, top: l.y + l.height / 2, fontSize: l.height }} aria-hidden="true">
             {l.lines[0]}
           </span>
         ))}

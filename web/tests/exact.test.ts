@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { AbilityUse, XY } from '../src/data/types.ts'
 import {
-  abilityUses, agentsPlayed, aimHeight, areas, belongs, circle, closeness, exactSpots, onFloor, roundsWith, toFloor, weaponUses,
+  abilityUses, agentsPlayed, aimHeight, areas, belongs, circle, closeness, exactSpots, roundsWith, toFloor, weaponUses,
 } from '../src/lib/exact.ts'
+import { onFloor } from '../src/lib/spots.ts'
 import { placeLetters } from '../src/lib/labels.ts'
 import { byScore, scores, scoreText } from '../src/lib/score.ts'
 import { parseRange, rangeLabel, rangeText, roundsPerStep, timeSteps, usualArrival, usualTime } from '../src/lib/times.ts'

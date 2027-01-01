@@ -8,6 +8,7 @@ export interface Callout {
 /**
  * The game's own location names and where each one sits, in the same positions as the match data.
  * Three on Haven follow the current minimap instead: A Short, C Short and the position of C Long.
+ * B Fence on Icebox is left out, because the current map has no floor there.
  * Names and numbers only, from the public list at valorant-api.com. Not match data, so it can be shared.
  */
 const LISTED: Record<string, Callout[]> = {
@@ -206,7 +207,6 @@ const LISTED: Record<string, Callout[]> = {
     { name: 'Mid Blue', xy: [-2825, 975] },
     { name: 'Mid Boiler', xy: [-3375, 2925] },
     { name: 'Mid Pallet', xy: [-4450, 1775] },
-    { name: 'B Fence', xy: [363, 3595] },
   ],
   lotus: [
     { name: 'A Top', xy: [9260, 5046] },
@@ -342,7 +342,6 @@ const LISTED: Record<string, Callout[]> = {
 /**
  * On these maps the whole public list sits beside the floor. This moves it back, by rounded amounts that put
  * the names on the floor and the site names at the plant zones.
- * Pearl's list is off too, but by a different amount for each name, so it is left as it is.
  */
 const SHIFTS: Record<string, XY> = {
   breeze: [1000, -200],
@@ -355,6 +354,101 @@ export function realign([x, y]: XY, map: string): XY {
   return [x + dx, y + dy]
 }
 
+/**
+ * Names whose listed place is beside the floor or in another area, each with its right place on the map.
+ * Read by eye from labeled minimaps. Almost all of Pearl's list is off, each name by a different amount.
+ */
+const MOVED: Record<string, Record<string, XY>> = {
+  abyss: {
+    'Mid Bend': [-1700, 1450],
+  },
+  ascent: {
+    'B Lobby': [-2050, -3225],
+  },
+  bind: {
+    'Attacker Spawn': [1125, 475],
+    'A Teleporter': [9625, 800],
+  },
+  breeze: {
+    'Defender Spawn': [10150, 1550],
+    'A Bridge': [8525, 3575],
+    'Mid Nest': [8700, -525],
+    'B Wall': [8475, -3350],
+    'Mid Top': [7175, -225],
+    'Mid Wood Doors': [5550, 2350],
+    'Mid Hall': [5150, 2275],
+    'A Pyramids': [4600, 5225],
+    'B Site': [6875, -4425],
+    'B Window': [2650, -4675],
+    'Mid Cannon': [3325, -2250],
+    'Attacker Spawn': [-675, -175],
+  },
+  corrode: {
+    'A Main': [4550, 1000],
+    'A Lobby': [3075, 2425],
+  },
+  fracture: {
+    'A Dish': [11425, 1675],
+    'B Tunnel': [6100, -4000],
+  },
+  haven: {
+    'C Lobby': [-1200, -4625],
+  },
+  icebox: {
+    'A Pipes': [-6825, 1825],
+  },
+  lotus: {
+    'A Site': [7275, 5575],
+    'A Hut': [7950, 6225],
+    'C Mound': [4075, -2450],
+    'A Top': [9500, 4325],
+    'Defender Spawn': [10450, 2075],
+    'C Lobby': [2200, -1700],
+  },
+  split: {
+    'B Rafters': [-400, -5425],
+    'B Site': [-1575, -6675],
+    'A Rafters': [5650, -6050],
+  },
+  summit: {
+    'Attacker Spawn': [1125, 5900],
+    'A Lobby': [3550, 8750],
+    'B Lobby': [4900, 2725],
+  },
+  sunset: {
+    'A Elbow': [825, 5600],
+    'Defender Spawn': [5450, 0],
+  },
+  pearl: {
+    'Defender Spawn': [10400, 1150],
+    'A Secret': [9475, 4550],
+    'Defender Records': [8900, -150],
+    'A Flowers': [8925, 3350],
+    'A Dugout': [7850, 5575],
+    'Defender Water': [7925, 1150],
+    'B Hall': [8025, -3875],
+    'B Screen': [7050, -5300],
+    'B Tunnel': [7175, -2250],
+    'B Tower': [6575, -2500],
+    'Mid Connector': [7275, 825],
+    'A Link': [6825, 2650],
+    'B Main': [4925, -5050],
+    'B Link': [5125, -2250],
+    'Mid Doors': [5175, 325],
+    'A Art': [5075, 2700],
+    'A Main': [5400, 5650],
+    'Mid Plaza': [3625, 800],
+    'Mid Shops': [2850, -1125],
+    'A Restaurant': [3000, 3400],
+    'Mid Top': [2400, 1375],
+    'B Ramp': [2700, -5050],
+    'B Club': [1850, -2500],
+    'Attacker Spawn': [525, 950],
+    'A Site': [7375, 4800],
+    'B Site': [6500, -3825],
+  },
+}
+
 export const CALLOUTS: Record<string, Callout[]> = Object.fromEntries(
-  Object.entries(LISTED).map(([map, places]) => [map, places.map(({ name, xy }) => ({ name, xy: realign(xy, map) }))]),
+  Object.entries(LISTED).map(([map, places]) => [map, places.map(({ name, xy }) => ({ name, xy: MOVED[map]?.[name] ?? realign(xy, map) }))]),
 )

@@ -77,7 +77,7 @@ export function smokesAt(casts: AbilityUse[], t: number): Scene['smokes'] {
 }
 
 /**
- * Everything on the map at one moment. For "What defenders knew" it starts from what they saw, so the real place
+ * Everything on the map at one moment. For the defender view it starts from what they saw, so the real place
  * of an attacker, what they use and who has the spike never get this far.
  */
 export function sceneAt({ replay, frame, kills, casts, t, view }: Moment): Scene {

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { KILL_SECONDS } from '../config.ts'
 import type { AbilityUse, MapInfo, Outcome, Replay, Side, Split } from '../data/types.ts'
 import { readable } from '../lib/names.ts'
-import { clock, evidence, favorite, indexAt, outcomesOf, reasonsNow, signLabel, verdict, type Frame, type Kill } from '../lib/replay.ts'
+import { clock, endingOf, evidence, favorite, indexAt, outcomesOf, reasonsNow, signLabel, type Ending, type Frame, type Kill } from '../lib/replay.ts'
 import { Face } from './Face.tsx'
 import { Meter, Notice } from './ui.tsx'
 
@@ -30,15 +30,17 @@ interface Props {
 export function ReplayDetails({ replay, info, frame, kills, casts, t, over }: Props) {
   const { snapshots } = replay
   const index = indexAt(snapshots, t)
-  const now = snapshots[index]!
+  const ending = useMemo(() => endingOf(replay), [replay])
+  // At the end, the odds are from when they were at the site, so they match the result.
+  const now = over ? ending.last : snapshots[index]!
   const top = favorite(now)
   return (
     <>
       <div>
-        {over ? <Result replay={replay} /> : (
+        {over ? <Result replay={replay} ending={ending} /> : (
           <>
-            <p className="muted">Where will they attack?</p>
-            <h2 className="panel-answer">{top === 'nowhere' ? 'No site yet' : `Most likely ${top}`}</h2>
+            <p className="muted">Where will they attack next?</p>
+            <h2 className="panel-answer">{`Most likely ${top === 'nowhere' ? 'no site' : top}`}</h2>
           </>
         )}
         <ul className="odds">
@@ -50,7 +52,7 @@ export function ReplayDetails({ replay, info, frame, kills, casts, t, over }: Pr
             </li>
           ))}
         </ul>
-        {over && <p className="muted">The model's last odds, at {clock(now.t)}</p>}
+        {over && <p className="muted">{oddsNote(replay, ending)}</p>}
       </div>
       {!over && <Reasons replay={replay} index={index} casts={casts} info={info} />}
       {replay.tracks && <Kills replay={replay} kills={kills} t={t} all={over} />}
@@ -64,26 +66,31 @@ export function ReplayDetails({ replay, info, frame, kills, casts, t, over }: Pr
   )
 }
 
-function Result({ replay }: { replay: Replay }) {
-  const { attack_site: site, plant_time: planted, snapshots } = replay
-  const { since } = verdict(snapshots)
-  const last = favorite(snapshots.at(-1)!)
+function Result({ replay, ending: { site, pick, since } }: { replay: Replay; ending: Ending }) {
+  const { plant_time: planted, snapshots } = replay
+  const expected = (outcome: Outcome) => (outcome === 'nowhere' ? 'no attack' : outcome)
   return (
     <div role="status">
-      <p className="muted">{planted !== null ? `Planted at ${clock(planted)}` : 'The spike was not planted'}</p>
-      <h2 className="panel-answer">{site ? `They attacked ${site}` : 'They never reached a site'}</h2>
+      {planted !== null && <p className="muted">Planted at {clock(planted)}</p>}
+      <h2 className="panel-answer">
+        {site === 'nowhere' ? 'They never reached a site' : planted !== null ? `They planted on ${site}` : `They reached ${site} but didn't plant`}
+      </h2>
       <p>
         {replay[replay.attack_won ? 'attack' : 'defense'].name} {planted !== null ? 'went on to win' : 'won'} the round.
       </p>
       <p>
         {since === null
-          ? `The model's last pick was ${last === 'nowhere' ? 'no site' : last}, which was wrong.`
-          : since === snapshots[0]!.t
-            ? 'The model had it right all round.'
-            : `The model had it right from ${clock(since)}.`}
+          ? `The model got it wrong. It expected ${expected(pick)}.`
+          : `The model got it right. It expected ${expected(site)} ${since === snapshots[0]!.t ? 'all along' : `from ${clock(since)}`}.`}
       </p>
     </div>
   )
+}
+
+function oddsNote({ plant_time }: Replay, { site, last }: Ending) {
+  const at = `The model's odds at ${clock(last.t)}`
+  if (plant_time !== null) return `${at}, just before the plant`
+  return site === 'nowhere' ? `${at}, the last ones` : `${at}, when they were last at ${site}`
 }
 
 function Reasons({ replay, index, casts, info }: { replay: Replay; index: number; casts: AbilityUse[]; info: MapInfo }) {

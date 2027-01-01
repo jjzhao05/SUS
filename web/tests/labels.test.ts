@@ -23,6 +23,16 @@ describe('names on the map', () => {
     expect(Math.hypot(...middle(letter!).map((v) => v - 120))).toBeGreaterThan(20)
     expect(floor.share(letter!)).toBe(1)
   })
+  it('keeps a letter on the floor, smaller if it has to be', () => {
+    // A hallway 26 high between two walls, with badges on both sides of the letter.
+    const hall = rasterFloor([[[50, 100], [350, 100], [350, 126], [50, 126]]], area.width, area.height)
+    const [letter] = placeLetters([{ name: 'C', x: 200, y: 113 }], 38, 60, { taken: [], badges: [{ x: 200, y: 113, radius: 15 }], area, floor: hall.share })
+    expect(hall.share(letter!)).toBeGreaterThan(0.95)
+    expect(letter!.height).toBeLessThan(30)
+    // Badges everywhere: it stays on the floor, behind them.
+    const full = placeLetters([{ name: 'C', x: 200, y: 113 }], 38, 60, { taken: [], badges: [{ x: 200, y: 113, radius: 200 }], area, floor: hall.share })
+    expect(hall.share(full[0]!)).toBeGreaterThan(0.95)
+  })
   const style = { measure: (t: string) => t.length * 6, lineHeight: 11, padX: 3, padY: 1 }
   const ground = { levels: [1, 2, 4], fixed: [], badgesAt: () => [], taken: [], area: { x: 0, y: 0, width: 400, height: 400 }, floor: () => 1 }
   it('gives every name one place, and lets it in once there is room', () => {
@@ -41,5 +51,12 @@ describe('names on the map', () => {
     expect(placeNames(at, style, { ...ground, taken: [{ x: 0, y: 0, width: 400, height: 400 }] })[0]!.from).toBe(2)
     const [name] = placeNames(at, style, { ...ground, badgesAt: (zoom) => (zoom === 4 ? [{ x: 800, y: 800, radius: 15 }] : []) })
     expect(Math.hypot(name!.x * 4 - 800, name!.y * 4 - 800)).toBeGreaterThan(15)
+  })
+  it('puts a name on the floor, or lets it wait until you zoom in', () => {
+    // A hallway that ends at 210, narrower than the name.
+    const near = (rect: { x: number; y: number; width: number; height: number }, zoom: number) => Number(rect.x + rect.width / 2 < 210 * zoom)
+    const [name] = placeNames([{ name: 'Yard', x: 200, y: 200 }], style, { ...ground, floor: near, fixed: [{ x: 190, y: 200, width: 90, height: 90 }] })
+    expect(name!.from).toBeGreaterThan(1)
+    expect(name!.x).toBeLessThan(210)
   })
 })

@@ -11,30 +11,9 @@ export const createGrid = (nx: number, ny: number): Grid => ({ nx, ny, data: new
 const at = (g: Grid, x: number, y: number) => (x < 0 || y < 0 || x >= g.nx || y >= g.ny ? 0 : g.data[x * g.ny + y]!)
 export const mapGrid = (g: Grid, f: (v: number, i: number) => number): Grid => ({ ...g, data: g.data.map(f) })
 export const invert = (mask: Grid) => mapGrid(mask, (v) => 1 - v)
-export const above = (grid: Grid, limit: number) => mapGrid(grid, (v) => (v > limit ? 1 : 0))
-
 /** Weights of a bell curve, from the center outwards. */
 export function bell(sigma: number): number[] {
   return Array.from({ length: Math.ceil(sigma * 3) + 1 }, (_, i) => Math.exp((-i * i) / (2 * sigma * sigma)))
-}
-
-export function blur(grid: Grid, sigma: number): Grid {
-  const weights = bell(sigma)
-  const sum = weights.reduce((total, w, i) => total + (i === 0 ? w : 2 * w), 0)
-  const pass = (g: Grid, dx: number, dy: number) => {
-    const out = createGrid(g.nx, g.ny)
-    for (let x = 0; x < g.nx; x++) {
-      for (let y = 0; y < g.ny; y++) {
-        let total = weights[0]! * at(g, x, y)
-        for (let i = 1; i < weights.length; i++) {
-          total += weights[i]! * (at(g, x + i * dx, y + i * dy) + at(g, x - i * dx, y - i * dy))
-        }
-        out.data[x * g.ny + y] = total / sum
-      }
-    }
-    return out
-  }
-  return pass(pass(grid, 1, 0), 0, 1)
 }
 
 /** Grows a mask by whole squares in every direction. Corners stay square. */
@@ -58,9 +37,6 @@ export function grow(mask: Grid, by: number): Grid {
 export const shrink = (mask: Grid, by: number) => invert(grow(invert(mask), by))
 /** Fills gaps up to twice the size wide, without rounding corners. */
 export const close = (mask: Grid, by: number) => shrink(grow(mask, by), by)
-/** Removes parts thinner than about twice the size. */
-export const open = (mask: Grid, by: number) => grow(shrink(mask, by), by)
-
 /** Connected areas of ones, as lists of positions in the data. */
 export function areas(mask: Grid): number[][] {
   const seen = new Uint8Array(mask.data.length)
@@ -177,8 +153,9 @@ function offLine([x, y]: XY, [ax, ay]: XY, [bx, by]: XY): number {
 export interface WallRules {
   /** How far the traced line may wander before it counts as a turn. */
   tolerance: number
-  /** Slanted walls shorter than this are really a square corner nobody walks into. */
-  slant: number
+  /** A wall that drifts sideways by no more than this runs straight along x or y, if it is at least `straight` long. */
+  flat: number
+  straight: number
   /** Steps in a wall smaller than this are noise. */
   step: number
 }
@@ -188,6 +165,10 @@ type Wall = { a: XY; b: XY; length: number } & ({ kind: 'x' | 'y'; fixed: number
 
 const wallLine = (w: Wall): [XY, XY] =>
   w.kind === 'x' ? [[0, w.fixed], [1, w.fixed]] : w.kind === 'y' ? [[w.fixed, 0], [w.fixed, 1]] : [w.a, w.b]
+
+/** The two sides of a thin wall run in opposite directions. */
+const sameWay = (one: Wall, two: Wall) =>
+  (one.b[0] - one.a[0]) * (two.b[0] - two.a[0]) + (one.b[1] - one.a[1]) * (two.b[1] - two.a[1]) > 0
 
 function crossing(one: Wall, two: Wall): XY | null {
   const [[ax, ay], [bx, by]] = wallLine(one)
@@ -206,7 +187,7 @@ export function straighten(ring: XY[], rules: WallRules): XY[] {
     const dx = Math.abs(b[0] - a[0])
     const dy = Math.abs(b[1] - a[1])
     const length = Math.hypot(dx, dy)
-    if (Math.min(dx, dy) > 0.2 * Math.max(dx, dy) && length >= rules.slant) return { kind: 'slant', a, b, length }
+    if (Math.min(dx, dy) > 0 && (Math.min(dx, dy) > rules.flat || length < rules.straight)) return { kind: 'slant', a, b, length }
     return dx > dy
       ? { kind: 'x', fixed: (a[1] + b[1]) / 2, a, b, length: dx }
       : { kind: 'y', fixed: (a[0] + b[0]) / 2, a, b, length: dy }
@@ -220,7 +201,7 @@ export function straighten(ring: XY[], rules: WallRules): XY[] {
       const j = (i + 1) % walls.length
       const next = walls[j]!
       if (wall.kind === 'slant' || next.kind === 'slant') continue
-      if (wall.kind === next.kind) {
+      if (wall.kind === next.kind && sameWay(wall, next)) {
         const length = wall.length + next.length
         if (Math.abs(wall.fixed - next.fixed) <= rules.step || Math.min(wall.length, next.length) <= rules.step) {
           const fixed = Math.abs(wall.fixed - next.fixed) <= rules.step
@@ -234,7 +215,7 @@ export function straighten(ring: XY[], rules: WallRules): XY[] {
       }
       const k = (j + 1) % walls.length
       const after = walls[k]!
-      if (after.kind === wall.kind && k !== i && Math.abs(after.fixed - wall.fixed) <= rules.step) {
+      if (after.kind === wall.kind && k !== i && sameWay(wall, after) && Math.abs(after.fixed - wall.fixed) <= rules.step) {
         const length = wall.length + after.length
         const fixed = (wall.fixed * wall.length + after.fixed * after.length) / length
         walls[i] = { kind: wall.kind, fixed, a: wall.a, b: after.b, length }
@@ -247,7 +228,8 @@ export function straighten(ring: XY[], rules: WallRules): XY[] {
   const corners = walls.flatMap((wall, i): XY[] => {
     const next = walls[(i + 1) % walls.length]!
     const corner = crossing(wall, next)
-    if (corner) return [corner]
+    // Two walls at almost the same angle can cross far from where they meet.
+    if (corner && Math.hypot(corner[0] - wall.b[0], corner[1] - wall.b[1]) <= 2 * rules.step + Math.min(wall.length, next.length)) return [corner]
     // Two parallel walls: a square step where the one ends and the other begins.
     const [x, y] = wall.b
     if (wall.kind === 'x' && next.kind === 'x') return [[x, wall.fixed], [x, next.fixed]]
@@ -255,21 +237,4 @@ export function straighten(ring: XY[], rules: WallRules): XY[] {
     return [wall.b]
   })
   return corners.length > 2 ? corners : []
-}
-
-/** The smallest rectangle around the squares, turned if that fits clearly better. `filled` is the share they cover. */
-export function rectangleAround(squares: XY[]): { corners: XY[]; filled: number } {
-  let best: { corners: XY[]; area: number } | null = null
-  for (let degrees = 0; degrees < 90; degrees += 5) {
-    const [cos, sin] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]
-    // Half a square of room on each side, because a square is not a point.
-    const u = squares.map(([x, y]) => (x + 0.5) * cos + (y + 0.5) * sin)
-    const v = squares.map(([x, y]) => (y + 0.5) * cos - (x + 0.5) * sin)
-    const [u0, u1, v0, v1] = [Math.min(...u) - 0.5, Math.max(...u) + 0.5, Math.min(...v) - 0.5, Math.max(...v) + 0.5]
-    const area = (u1 - u0) * (v1 - v0)
-    if (best && area > best.area * 0.85) continue
-    const corner = (a: number, b: number): XY => [a * cos - b * sin, a * sin + b * cos]
-    best = { corners: [corner(u0, v0), corner(u1, v0), corner(u1, v1), corner(u0, v1)], area }
-  }
-  return best ? { corners: best.corners, filled: squares.length / best.area } : { corners: [], filled: 0 }
 }

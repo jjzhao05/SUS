@@ -4,6 +4,7 @@ import { readable } from '../lib/names.ts'
 import type { Scene } from '../lib/scene.ts'
 import { AbilityIcon } from './AbilityIcon.tsx'
 import { DeathMark, Face } from './Face.tsx'
+import { SpikeIcon } from './SpikeIcon.tsx'
 import { at, MapStage, useZoomMap } from './ZoomMap.tsx'
 
 interface Props {
@@ -17,10 +18,10 @@ interface Props {
 }
 
 const MAX_ZOOM = 10
-const HEAD = 28
-const SMALL_HEAD = 22
+const HEAD = 30
+const SMALL_HEAD = 24
 /** From the middle of one head to the next, with room for its outline. */
-const ROOM = 3
+const ROOM = 4
 const NARROW = 560
 const NOTHING: never[] = []
 const ignore = () => {}
@@ -60,7 +61,7 @@ export function ReplayMap({ map, info, shapes, replay, scene, names, onNames }: 
           </span>
         )
       })}
-      {spike && <span className="spike" style={at(place(spike))} />}
+      {spike && <SpikeIcon style={at(place(spike))} />}
       {heads.map(({ player, xy, opacity, ago, hasSpike, killed, ability }, i) => {
         const { agent, side } = replay.players[player]!
         return (
@@ -73,7 +74,7 @@ export function ReplayMap({ map, info, shapes, replay, scene, names, onNames }: 
             style={{ ...at(spots[i]!), opacity }}
           >
             <Face agent={agent} side={side} size={head} />
-            {hasSpike && <i className="spike" />}
+            {hasSpike && <SpikeIcon />}
             {ability && (
               <span className="head-cast">
                 <AbilityIcon id={ability} />
@@ -92,13 +93,7 @@ export function SceneKey({ smokes, seen }: { smokes: boolean; seen: boolean }) {
   return (
     <>
       {smokes && <span>Smoke spots are estimated</span>}
-      {seen ? (
-        <span>Dashed: last seen here</span>
-      ) : (
-        <span>
-          <i className="spike" /> Spike
-        </span>
-      )}
+      {seen && <span>Dashed: last seen here</span>}
     </>
   )
 }

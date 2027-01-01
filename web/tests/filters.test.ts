@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { inRounds, mapsPlayed, matchesOnMap, options, playerLabels, selectSample } from '../src/lib/filters.ts'
+import { inRounds, mapShown, mapsPlayed, matchesOnMap, options, playerLabels, selectSample, toMap } from '../src/lib/filters.ts'
+import { DEFAULTS } from '../src/lib/params.ts'
 import { readable } from '../src/lib/names.ts'
 import { madeUpHabits, round, use } from './fixtures.ts'
 
@@ -50,5 +51,28 @@ describe('entries and names', () => {
   it('tells apart players who share a name', () => {
     const label = playerLabels({ ...habits, players: { p1: 'same', p2: 'same', p3: 'solo' } })
     expect([label('p1'), label('p3'), label('p9')]).toEqual(['same (p1)', 'solo', 'Player p9'])
+  })
+})
+
+describe('another map', () => {
+  const habits = madeUpHabits()
+  habits.rounds = habits.rounds.map((r) => ({ ...r, patch: r.map === 'alpha' || r.series === '1' ? '1.0' : '2.0', agents: r.series === '1' ? ['a', 'b'] : ['c', 'd'] }))
+
+  it('keeps what fits and lets go of the spot, the time and the round', () => {
+    const before = { ...DEFAULTS, team: '1', map: 'beta', side: 'attack' as const, matches: '5' as const, players: ['p1'], patch: '1.0', comp: 'a_b', spot: 2, time: { from: 0, to: 10 }, round: 'x' }
+    expect(toMap(habits, before, 'alpha')).toEqual({ ...before, map: 'alpha', spot: null, time: null, round: null })
+  })
+
+  it('drops a patch or line-up that was never played there, alone or together', () => {
+    expect(toMap(habits, { ...DEFAULTS, patch: '2.0', comp: 'c_d' }, 'alpha')).toMatchObject({ patch: null, comp: 'c_d' })
+    expect(toMap(habits, { ...DEFAULTS, patch: '2.0', comp: 'a_b' }, 'beta')).toMatchObject({ patch: '2.0', comp: null })
+  })
+
+  it('keeps the type of an ability that may not be used there', () => {
+    expect(toMap(habits, { ...DEFAULTS, ability: 'dark-cover' }, 'alpha').kinds).toEqual(['smokes'])
+  })
+
+  it('shows the map they play most when the link has another', () => {
+    expect([mapShown(mapsPlayed(habits), 'alpha'), mapShown(mapsPlayed(habits), 'nope'), mapShown([], 'alpha')]).toEqual(['alpha', 'beta', null])
   })
 })
