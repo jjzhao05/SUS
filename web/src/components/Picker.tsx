@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { pinnedFirst, usePins, type PinKind } from '../lib/pins.ts'
+import { AgentPicture } from './Agent.tsx'
 import { searchByName } from '../lib/search.ts'
 
 export interface PickerItem {
@@ -7,6 +8,8 @@ export interface PickerItem {
   name: string
   /** A second line in the list. */
   detail?: string
+  /** Agents whose pictures go before the name. */
+  agents?: string[]
 }
 
 interface Props {
@@ -188,6 +191,13 @@ export function Picker({ label, items, value, onChange, all, placeholder, disabl
                     else choose(item)
                   }}
                 >
+                  {item.agents && (
+                    <span className="picker-agents">
+                      {item.agents.map((agent) => (
+                        <AgentPicture key={agent} agent={agent} />
+                      ))}
+                    </span>
+                  )}
                   <span className="picker-text">
                     <b>{item.name}</b>
                     {pinned && <span className="visually-hidden">, pinned</span>}

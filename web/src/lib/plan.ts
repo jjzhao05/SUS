@@ -17,12 +17,15 @@ export interface Suggestion {
   evidence: string
   /** Where the Habits page shows the same thing. */
   link: Partial<ReportParams> | null
+  /** The agent it is about, when there is one. */
+  agent?: string
 }
 
 export interface KindRow {
   kind: Kind
   /** Used most often from the top spot. */
   ability: string
+  agent: string
   place: string
   /** Rounds with this kind of ability used from there. */
   rounds: number
@@ -32,6 +35,7 @@ export interface KindRow {
 
 export interface Unusual {
   ability: string
+  agent: string
   place: string
   mine: Share
   others: Share
@@ -80,6 +84,7 @@ function weaponTip(entries: OperatorEntry[], map: string, side: Side): Suggestio
       text: `Watch for the Operator at ${place}, ${WINDOWS[busiest]!.label}`,
       evidence: `There in ${share(best.part, best.whole)} with the Operator.`,
       link: { view: 'operator', side, spot: 1 },
+      agent: mostCommon(entries.filter((e) => e.positions.some(([, x, y]) => inSpot(spot, [x, y]))).map((e) => e.agent)),
     },
   ]
 }
@@ -93,7 +98,7 @@ function unusual(uses: AbilityUse[], rounds: Round[], map: string, side: Side, l
       if (!spot) return []
       const others = league.abilityAt({ side, ability, kind: 'all', when: 'all' }, spot)
       const share = { part: spot.count, whole }
-      return others.whole >= LEAGUE_ROUNDS && standsOut(share, others, UNUSUAL) ? [{ ability, place: describeSpot(spot.xy, map), mine: share, others }] : []
+      return others.whole >= LEAGUE_ROUNDS && standsOut(share, others, UNUSUAL) ? [{ ability, agent: mostCommon(mine.map((u) => u.agent)), place: describeSpot(spot.xy, map), mine: share, others }] : []
     })
     .sort((a, b) => rate(b.mine) - rate(b.others) - (rate(a.mine) - rate(a.others)))
     .slice(0, limit)
@@ -114,9 +119,11 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
     const spots = topSpots(roundMarks(ofKind), PLAYER_SPOT)
     if (!spots[0]) return []
     const there = ofKind.filter((u) => inSpot(spots[0]!, u.cast_xy))
+    const ability = mostCommon(there.map((u) => u.ability))
     const row: KindRow = {
       kind,
-      ability: mostCommon(there.map((u) => u.ability)),
+      ability,
+      agent: mostCommon(there.filter((u) => u.ability === ability).map((u) => u.agent)),
       place: describeSpot(spots[0].xy, map),
       rounds: roundsOf(there, mine).length,
       whole: roundsOf(ofKind, mine).length,
@@ -139,6 +146,7 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
         text: `Clear traps near ${traps.place}`,
         evidence: `Placed from there in ${outOf(traps.rounds, traps.whole)} rounds with traps (${percent(traps.rounds, traps.whole)}), most often ${readable(traps.ability)}.`,
         link: { view: 'abilities', kind: 'traps', side, spot: 1 },
+        agent: traps.agent,
       })
     }
   } else {
@@ -165,6 +173,8 @@ export function sidePlan(habits: Habits, rounds: Round[], map: string, side: Sid
       text: `Seen more when they lose: ${readable(c.ability)}`,
       evidence: `Used against them in ${outOf(c.lost.part, c.lost.whole)} losses (${percent(c.lost.part, c.lost.whole)}) and ${outOf(c.won.part, c.won.whole)} wins (${percent(c.won.part, c.won.whole)}).`,
       link: null,
+      // Only known when this team has used the ability too.
+      agent: habits.abilities.find((u) => u.ability === c.ability)?.agent,
     })
   }
 

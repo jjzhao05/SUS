@@ -3,6 +3,7 @@ import { Link, Route, Routes, useLocation } from 'react-router'
 import { Header } from './components/Header.tsx'
 import { Message, usePageTitle } from './components/ui.tsx'
 import { HabitsPage } from './pages/Habits.tsx'
+import { NextPage } from './pages/Next.tsx'
 import { OpponentPage } from './pages/Opponent.tsx'
 import { PlanPage } from './pages/Plan.tsx'
 import { ReplayPage } from './pages/Replay.tsx'
@@ -30,12 +31,13 @@ export function App() {
         <Routes>
           <Route path="/" element={<OpponentPage />} />
           <Route path="/habits" element={<HabitsPage />} />
+          <Route path="/next" element={<NextPage />} />
           <Route path="/replay" element={<ReplayPage />} />
           <Route path="/plan" element={<PlanPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
-      <footer className="footer">Match data: GRID and Cloud9. Location names: valorant-api.com.</footer>
+      <footer className="footer">Match data: GRID and Cloud9. Location names and agent pictures: valorant-api.com. Agent pictures belong to Riot Games, which doesn't endorse this app.</footer>
     </>
   )
 }

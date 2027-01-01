@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { HowItWorks } from '../components/HowItWorks.tsx'
 import { Picker } from '../components/Picker.tsx'
-import { Cloud, ErrorMessage, Loading, Notice, usePageTitle } from '../components/ui.tsx'
+import { ErrorMessage, Loading, Notice, usePageTitle } from '../components/ui.tsx'
 import { APP_FULL_NAME, APP_NAME, OUR_TEAMS } from '../config.ts'
 import { loadHabits, loadTeams } from '../data/source.ts'
 import type { Team } from '../data/types.ts'
@@ -16,18 +16,13 @@ export function OpponentPage() {
   usePageTitle('Pick an opponent')
   const teams = useResource('teams', loadTeams)
   return (
-    <>
-      <section className="hero">
-        <Cloud className="cloud-1" />
-        <Cloud className="cloud-2" />
-        <Cloud className="cloud-3" />
-        <p className="hero-name">{APP_FULL_NAME}</p>
-        <h1 className="display">Know how to beat your next opponent</h1>
-        <p className="lead">
-          {APP_NAME} turns a VALORANT team's past matches into maps of their traps, smokes and Operator spots.
-        </p>
-      </section>
       <div className="page page-opponent">
+        <div className="hero">
+          <h1>Know how to beat your next opponent</h1>
+          <p className="lead">
+            {APP_NAME} ({APP_FULL_NAME}) turns a VALORANT team's past matches into maps of their traps, smokes and Operator spots.
+          </p>
+        </div>
         {teams.status === 'ready' ? (
           <NextMatch teams={teams.data} />
         ) : teams.status === 'error' ? (
@@ -40,7 +35,6 @@ export function OpponentPage() {
         <RecentReports />
         <HowItWorks />
       </div>
-    </>
   )
 }
 
@@ -173,7 +167,7 @@ function RecentReports() {
   return (
     <section className="recent" aria-labelledby="recent-title">
       <div className="recent-head">
-        <h2 id="recent-title" className="section-title">
+        <h2 id="recent-title" className="card-title">
           Recent reports
         </h2>
         <button

@@ -40,3 +40,6 @@ export const possessive = (name: string) => (/s$/i.test(name) ? `${name}'` : `${
 export const SIDE_LABEL: Record<Side | 'both', string> = { attack: 'Attack', defense: 'Defense', both: 'Both' }
 export const sidePhrase = (side: Side | 'both') =>
   ({ attack: 'on attack', defense: 'on defense', both: 'on both sides' })[side]
+
+/** The picture's file name for an agent: "KAY/O" and "kay/o" are both "kay-o". */
+export const agentFile = (agent: string) => agent.toLowerCase().replace(/[^a-z0-9]+/g, '-')

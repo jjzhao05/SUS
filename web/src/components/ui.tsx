@@ -8,11 +8,13 @@ export function usePageTitle(title: string) {
   }, [title])
 }
 
-export function Cloud({ className = '' }: { className?: string }) {
+/** A thin bar. The numbers beside it say the same, so screen readers skip it. */
+export function Meter({ share, compare }: { share: number; compare?: number | null }) {
   return (
-    <svg className={`cloud ${className}`} viewBox="0 0 20 7" shapeRendering="crispEdges" aria-hidden="true">
-      <path fill="currentColor" d="M5 0h6v2h1V1h5v3h3v3H0V4h2V2h3z" />
-    </svg>
+    <span className="meter" aria-hidden="true">
+      <i style={{ width: `${share * 100}%` }} />
+      {compare !== undefined && compare !== null && <b style={{ left: `${compare * 100}%` }} />}
+    </span>
   )
 }
 
@@ -37,11 +39,7 @@ export function Message({ title, children, action, as: Heading = 'h2', role }: M
 export function Loading({ what }: { what: string }) {
   return (
     <div className="loading" role="status">
-      <span className="loading-blocks" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </span>
+      <span className="spinner" aria-hidden="true" />
       Loading {what}
     </div>
   )

@@ -1,14 +1,18 @@
-import type { AbilityUse, MapInfo, Outcome, Replay, XY } from '../data/types.ts'
+import type { AbilityUse, MapInfo, Outcome, Replay, Snapshot, XY } from '../data/types.ts'
 import type { Projection } from '../lib/coords.ts'
 import { readable } from '../lib/names.ts'
-import { clock, earlyCall, evidence, favorite, frameAt, indexAt, outcomesOf, signLabel, verdict, type Frame, type Known, type Reasons } from '../lib/replay.ts'
+import { KILL_SECONDS } from '../config.ts'
+import { clock, earlyCall, evidence, favorite, outcomesOf, signLabel, verdict, type Frame, type Kill, type Known, type Reasons } from '../lib/replay.ts'
+import { AgentPicture } from './Agent.tsx'
 import { HitMark } from './HabitMap.tsx'
+import { Meter } from './ui.tsx'
 
 const points = (share: number) => Math.round(share * 100)
 const signed = (change: number) => `${change > 0 ? '+' : '−'}${Math.abs(points(change))}`
 export const outcomeName = (outcome: Outcome) => (outcome === 'nowhere' ? 'No site' : outcome)
 
-const shortAgent = (agent: string) => readable(agent).slice(0, 2)
+/** The agent's head, or two letters for an agent without a picture. */
+const Head = ({ agent }: { agent: string }) => <AgentPicture agent={agent} size={28} fallback={readable(agent).slice(0, 2)} />
 
 const SMOKE_SIZE = 1000
 
@@ -18,9 +22,11 @@ interface PlayersProps {
   projection: Projection
   reached: XY | null
   known: Known | null
+  /** The ones to show right now. */
+  kills: Kill[]
 }
 
-export function Players({ frame, replay, projection, reached, known }: PlayersProps) {
+export function Players({ frame, replay, projection, reached, known, kills }: PlayersProps) {
   const at = (xy: XY) => {
     const { x, y } = projection.toScreen(xy)
     return { left: `${(x / projection.width) * 100}%`, top: `${(y / projection.height) * 100}%` }
@@ -34,25 +40,100 @@ export function Players({ frame, replay, projection, reached, known }: PlayersPr
         </span>
       ))}
       {frame.players.map(({ xy, alive }, i) => !alive && <HitMark key={i} kind="death" style={{ ...at(xy), opacity: 0.6 }} />)}
+      {kills.map(({ victim }) => {
+        const { xy, alive } = frame.players[victim]!
+        return (
+          !alive && (
+            <span key={victim} className="replay-player replay-fallen" data-side={replay.players[victim]!.side} style={at(xy)}>
+              <Head agent={replay.players[victim]!.agent} />
+              <HitMark kind="death" />
+            </span>
+          )
+        )
+      })}
       {!known && frame.spike && frame.carrier === null && <span className="replay-spike" style={at(frame.spike)} />}
-      {frame.players.map(({ xy, alive }, i) => {
+      {frame.players.map(({ xy, alive, opacity }, i) => {
         const player = replay.players[i]!
         return (
           alive &&
           !(known && player.side === 'attack') && (
-            <span key={i} className="replay-player" data-side={player.side} data-spike={frame.carrier === i || undefined} style={at(xy)}>
-              {shortAgent(player.agent)}
+            <span key={i} className="replay-player" data-side={player.side} data-spike={frame.carrier === i || undefined} data-kill={kills.some((k) => k.killer === i) || undefined} style={{ ...at(xy), opacity }}>
+              <Head agent={player.agent} />
             </span>
           )
         )
       })}
       {known?.seen.map(({ player, xy, ago }) => (
-        <span key={player} className="replay-player replay-ghost" data-side="attack" style={at(xy)}>
-          {shortAgent(replay.players[player]!.agent)}
-          <small>{Math.round(ago)}s</small>
+        // A new key for every sighting, so an old one never seems to walk or jump to the next.
+        <span key={`${player} ${xy}`} className="replay-player replay-ghost" data-side="attack" style={at(xy)}>
+          <Head agent={replay.players[player]!.agent} />
+          <small>
+            <span>seen </span>
+            {Math.round(ago)}s<span> ago</span>
+          </small>
         </span>
       ))}
     </>
+  )
+}
+
+/** What the marks on the map mean. Defenders don't know who has the spike, so their view leaves it out. */
+export function MapKey({ replay, known }: { replay: Replay; known: boolean }) {
+  return (
+    <ul className="replay-key">
+      <li>
+        <i data-key="attack" /> {replay.attack.name}
+      </li>
+      <li>
+        <i data-key="defense" /> {replay.defense.name}
+      </li>
+      {known ? (
+        <li>
+          <i data-key="seen" /> Last seen here
+        </li>
+      ) : (
+        <>
+          <li>
+            <i data-key="carrier" /> Has the spike
+          </li>
+          <li>
+            <i data-key="spike" /> Spike on the ground
+          </li>
+        </>
+      )}
+      {replay.tracks && (
+        <li>
+          <i data-key="kill" /> Just got a kill
+        </li>
+      )}
+    </ul>
+  )
+}
+
+const KILLS_SHOWN = 3
+
+/** The latest kills, newest first. */
+export function KillFeed({ kills, replay, t }: { kills: Kill[]; replay: Replay; t: number }) {
+  const done = kills.filter((k) => k.t <= t).reverse()
+  const name = (i: number) => (
+    <span className="with-picture">
+      <AgentPicture agent={replay.players[i]!.agent} size={20} />
+      <b data-side={replay.players[i]!.side}>{replay.players[i]!.name}</b>
+    </span>
+  )
+  return (
+    <div className="kill-feed">
+      <b>Kills</b>
+      {done.length === 0 && <span className="muted">None yet</span>}
+      <ul>
+        {done.slice(0, KILLS_SHOWN).map((k) => (
+          <li key={`${k.t}-${k.victim}`} data-new={t - k.t < KILL_SECONDS || undefined}>
+            <span className="muted">{clock(k.t)}</span> {name(k.killer)} killed {name(k.victim)}
+            {k.weapon && <span className="muted"> with {readable(k.weapon)}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -81,7 +162,7 @@ export function Roster({ replay, frame, hideSpike }: { replay: Replay; frame: Fr
                 player.side === side && (
                   <li key={player.id} data-dead={!frame.players[i]?.alive || undefined}>
                     <span className="replay-player" data-side={side} data-spike={(!hideSpike && frame.carrier === i) || undefined} aria-hidden="true">
-                      {shortAgent(player.agent)}
+                      <Head agent={player.agent} />
                     </span>
                     <span>
                       <b>{player.name}</b> {readable(player.agent)}
@@ -100,26 +181,34 @@ export function Roster({ replay, frame, hideSpike }: { replay: Replay; frame: Fr
   )
 }
 
-export function SiteOdds({ replay, t, info }: { replay: Replay; t: number; info: MapInfo }) {
-  const { odds } = frameAt(replay.snapshots, t)
+interface SiteOddsProps {
+  replay: Replay
+  odds: Frame['odds']
+  /** The latest update of the odds. */
+  now: Snapshot
+  info: MapInfo
+  /** The odds have ended, so these are the last ones. */
+  over: boolean
+}
+
+export function SiteOdds({ replay, odds, now, info, over }: SiteOddsProps) {
   const outcomes = outcomesOf(replay.snapshots[0]!)
   const top = outcomes.reduce((a, b) => (odds[b]! > odds[a]! ? b : a))
-  const early = earlyCall(replay.snapshots[indexAt(replay.snapshots, t)]!, replay, info)
+  const early = earlyCall(now, replay, info)
   return (
-    <section className="card card-dark" aria-labelledby="odds-title">
+    <section className="card" aria-labelledby="odds-title">
       <div className="odds-head">
         <h2 id="odds-title" className="card-title">
-          Where next?
+          Where will they attack?
         </h2>
-        {early && <span className="early-call">Early call: {early}</span>}
+        {early && !over && <span className="early-call">Early call: {early}</span>}
       </div>
+      <p className="muted">{over ? `The model's last guess, at ${clock(now.t)}` : "The model's guess at this moment"}</p>
       <ul className="odds">
         {outcomes.map((outcome) => (
           <li key={outcome} data-top={outcome === top || undefined}>
             <b>{outcomeName(outcome)}</b>
-            <span className="odds-bar" aria-hidden="true">
-              <i style={{ width: `${odds[outcome]! * 100}%` }} />
-            </span>
+            <Meter share={odds[outcome]!} />
             <strong>{points(odds[outcome]!)}%</strong>
           </li>
         ))}
@@ -184,7 +273,9 @@ export function Result({ replay }: { replay: Replay }) {
       <h2 id="result-title" className="card-title">
         {site ? `They went ${site}` : 'They never reached a site'}
       </h2>
-      <p>{planted !== null ? `Planted at ${clock(planted)}` : 'No plant'}</p>
+      <p>
+        {planted !== null ? `Planted at ${clock(planted)}` : 'No plant'}, {replay[replay.attack_won ? 'attack' : 'defense'].name} won the round
+      </p>
       <p>{since === null ? `Model's last pick: ${pick}, wrong` : since === 0 ? 'Model right all round' : `Model right from ${clock(since)}`}</p>
       <p className="muted">
         Top pick right in {right} of {total} updates

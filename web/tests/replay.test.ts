@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Odds, Replay, Snapshot, XY } from '../src/data/types.ts'
-import { SIGN_LABEL, clock, earlyCall, evidence, findJumps, frameAt, knownAt, nearest, reasonsBetween, reasonsNow, verdict, withEveryReason } from '../src/lib/replay.ts'
+import { SIGN_LABEL, clock, earlyCall, endOf, evidence, findJumps, frameAt, killsOf, knownAt, reasonsBetween, reasonsNow, verdict, withEveryReason } from '../src/lib/replay.ts'
+import { pathsOf } from '../src/lib/motion.ts'
 import { round, use } from './fixtures.ts'
 
 const SIGNS = Object.keys(SIGN_LABEL)
@@ -43,30 +44,35 @@ const replay = (snapshots: Snapshot[], extra: Partial<Replay> = {}): Replay => (
 })
 
 describe('playback', () => {
+  const at = (snapshots: Snapshot[], t: number) => frameAt({ snapshots }, pathsOf(replay(snapshots), null), t)
+
   it('slides odds and players between updates', () => {
-    const { odds, players } = frameAt([moment(0, 0.4), moment(2, 0.6)], 1)
+    const { odds, players } = at([moment(0, 0.4), moment(2, 0.6)], 1)
     expect(odds.A).toBeCloseTo(0.5)
     expect(players[0]!.xy).toEqual([100, 0])
   })
   it('hides a spike with no known place', () => {
-    expect(frameAt([moment(0, 0.4, { spike_carrier: null, spike_xy: [0, 0] })], 0).spike).toBeNull()
+    expect(at([moment(0, 0.4, { spike_carrier: null, spike_xy: [0, 0] })], 0).spike).toBeNull()
   })
   it('stays inside the round', () => {
     const list = [moment(0, 0.4), moment(2, 0.6)]
-    expect(frameAt(list, -5).odds.A).toBe(0.4)
-    expect(frameAt(list, 99).odds.A).toBe(0.6)
+    expect(at(list, -5).odds.A).toBe(0.4)
+    expect(at(list, 99).odds.A).toBe(0.6)
   })
-  it('does not draw a teleport as a walk', () => {
-    const far: XY[] = [[9000, 0], [500, 500]]
-    expect(frameAt([moment(0, 0.4), moment(2, 0.4, { xy: far })], 0.5).players[0]!.xy).toEqual([0, 0])
-  })
-  it('keeps the dead where they fell', () => {
-    const list = [moment(0, 0.4, { health: [0, 100] }), moment(2, 0.4, { health: [0, 100] })]
-    expect(frameAt(list, 1).players[0]).toEqual({ xy: [0, 0], alive: false })
-  })
-  it('pauses on the closest update', () => {
-    const list = [moment(0, 0.4), moment(2, 0.4), moment(4, 0.4)]
-    expect([0.9, 1.2, 3.5, 9].map((t) => nearest(list, t))).toEqual([0, 2, 4, 4])
+  it('goes on after the odds, until the round is won', () => {
+    const list = [moment(0, 0.4), moment(2, 0.6)]
+    const tracks = {
+      version: 2 as const,
+      players: { p1: { points: [[0, 0, 0], [9, 900, 0]] as [number, number, number][], down: [] }, p2: { points: [[0, 500, 500]] as [number, number, number][], down: [] } },
+      kills: [[8, 'p2', 'p1', 'vandal'], [8, 'gone', 'p1', null]] as [number, string, string, string | null][],
+      plant: [5, 70, 80] as [number, number, number],
+    }
+    const made = replay(list, { tracks })
+    const paths = pathsOf(made, null)
+    expect([endOf(made), endOf({ snapshots: list })]).toEqual([9, 2])
+    expect(frameAt(made, paths, 4)).toMatchObject({ carrier: 0 })
+    expect(frameAt(made, paths, 6)).toMatchObject({ carrier: null, spike: [70, 80] })
+    expect(killsOf(made)).toEqual([{ t: 8, killer: 1, victim: 0, weapon: 'vandal' }])
   })
   it('writes times as minutes and seconds', () => expect([0, 9.9, 64].map(clock)).toEqual(['0:00', '0:09', '1:04']))
 })

@@ -1,6 +1,7 @@
 import { EARLY_CALL, JUMP, REASONS, SMOKE_SECONDS } from '../config.ts'
 import type { AbilityUse, MapInfo, Outcome, Replay, SiteName, Snapshot, XY } from '../data/types.ts'
 import { realign } from './callouts.ts'
+import { placeAt, type Path, type Place } from './motion.ts'
 import { readable } from './names.ts'
 import { describeSpot, distance, siteEntries } from './spots.ts'
 
@@ -49,40 +50,48 @@ export function indexAt(snapshots: Snapshot[], t: number): number {
   return Math.max(0, snapshots.findLastIndex((s) => s.t <= t))
 }
 
-export function nearest(snapshots: Snapshot[], t: number): number {
-  const i = indexAt(snapshots, t)
-  const next = snapshots[i + 1]
-  return next && next.t - t < t - snapshots[i]!.t ? next.t : snapshots[i]!.t
-}
-
-const TELEPORT = 2400
-
-function slide(a: XY, b: XY, part: number): XY {
-  if (distance(a, b) > TELEPORT) return part < 0.5 ? a : b
-  return [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part]
-}
-
 export interface Frame {
   odds: Partial<Record<Outcome, number>>
-  players: { xy: XY; alive: boolean }[]
+  players: Place[]
   carrier: number | null
   spike: XY | null
 }
 
-export function frameAt(snapshots: Snapshot[], t: number): Frame {
+/** Everything the map and the odds show at one moment. Odds slide between updates, players follow their paths. */
+export function frameAt({ snapshots, tracks }: Pick<Replay, 'snapshots' | 'tracks'>, paths: Path[], t: number): Frame {
   const i = indexAt(snapshots, t)
   const from = snapshots[i]!
   const to = snapshots[i + 1] ?? from
   const part = to === from ? 0 : Math.min(1, Math.max(0, (t - from.t) / (to.t - from.t)))
+  const planted = tracks?.plant && t >= tracks.plant[0] ? tracks.plant : null
   return {
     odds: Object.fromEntries(outcomesOf(from).map((o) => [o, from.odds[o]! + ((to.odds[o] ?? 0) - from.odds[o]!) * part])),
-    players: from.xy.map((xy, p) => {
-      const alive = from.health[p]! > 0
-      return { xy: alive ? slide(xy, to.xy[p] ?? xy, part) : xy, alive }
-    }),
-    carrier: from.spike_carrier,
-    spike: from.spike_xy?.some((v) => v !== 0) ? from.spike_xy : null,
+    players: paths.map((path) => placeAt(path, t)),
+    carrier: planted ? null : from.spike_carrier,
+    spike: planted ? [planted[1], planted[2]] : from.spike_xy?.some((v) => v !== 0) ? from.spike_xy : null,
   }
+}
+
+/** When the round was won. The odds stop earlier, around the spike plant. */
+export function endOf({ snapshots, tracks }: Pick<Replay, 'snapshots' | 'tracks'>): number {
+  const last = Object.values(tracks?.players ?? {}).map(({ points }) => points.at(-1)?.[0] ?? 0)
+  return Math.max(snapshots.at(-1)!.t, ...last, ...(tracks?.kills ?? []).map(([t]) => t))
+}
+
+export interface Kill {
+  t: number
+  /** Places in the replay's list of players. */
+  killer: number
+  victim: number
+  weapon: string | null
+}
+
+export function killsOf({ players, tracks }: Pick<Replay, 'players' | 'tracks'>): Kill[] {
+  return (tracks?.kills ?? []).flatMap(([t, by, of, weapon]) => {
+    const [killer, victim] = [by, of].map((id) => players.findIndex((p) => p.id === id)) as [number, number]
+    if (killer < 0 || victim < 0) return []
+    return [{ t, killer, victim, weapon }]
+  })
 }
 
 export interface Reason {
