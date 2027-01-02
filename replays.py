@@ -64,7 +64,7 @@ def picks(d, mid, count):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("rounds", nargs="*", help="like 2938621_haven_25")
-    parser.add_argument("--name", default="transformer_defenders_both")
+    parser.add_argument("--name", default="transformer_defenders_spots")
     parser.add_argument("--donors", type=int, default=32, help="other rounds each reason is measured against")
     parser.add_argument("--per-team", type=int, default=0, help="latest attack rounds for every team, into data/export")
     parser.add_argument("--part", type=int, nargs=2, default=(0, 1), metavar=("I", "N"), help="only do every Nth round, starting at I")

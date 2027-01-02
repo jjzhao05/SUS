@@ -23,7 +23,7 @@ def round_odds(d, r, p, mid, exists):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--name", default="transformer_defenders_both")
+    parser.add_argument("--name", default="transformer_defenders_spots")
     args = parser.parse_args()
     d = load()
     p, mid = np.load(OUT / f"{args.name}_probs.npy").astype(np.float64), mid_round(d)[0]
