@@ -16,12 +16,16 @@ export interface Use {
   xy: XY
   aim: XY | null
   landing: XY | null
+  /** The landing is a rough guess. */
+  rough?: boolean
 }
 
-export const abilityUses = (uses: AbilityUse[]): Use[] =>
+/** Rough guesses are only for pages that mark them. */
+export const abilityUses = (uses: AbilityUse[], guesses = false): Use[] =>
   uses.map((u) => ({
     round: u.round, player: u.player, agent: u.agent, what: u.ability, ability: u.ability, t: u.t,
-    xy: u.cast_xy, aim: u.aim, landing: u.landing_estimate_xy ?? null,
+    xy: u.cast_xy, aim: u.aim, landing: u.landing_estimate_xy ?? (guesses ? u.landing_guess_xy : null) ?? null,
+    rough: guesses && !u.landing_estimate_xy && Boolean(u.landing_guess_xy),
   }))
 
 export const weaponUses = (entries: OperatorEntry[]): Use[] =>
@@ -48,6 +52,9 @@ export interface Group {
   /** The spots inside an area. */
   parts: Group[]
 }
+
+/** Whether most of a spot's landings are rough guesses. */
+export const isRough = (group: Group) => group.kind === 'smoke' && 2 * group.uses.filter((u) => u.rough).length > group.uses.length
 
 export const roundCount = (uses: Use[]) => new Set(uses.map((u) => u.round)).size
 
@@ -163,6 +170,26 @@ function smokes(uses: Use[], map: string, floor: (xy: XY) => XY): Group[] {
     kind: 'smoke', xy: floor(middle), radius: SMOKE_RADIUS, place: describeSpot(middle, map), what: mine[0]!.what,
     uses: mine, rounds: roundCount(mine), facing: null, parts: [],
   }))
+}
+
+export interface Stand {
+  xy: XY
+  uses: Use[]
+  rounds: number
+}
+
+/** The places a landing spot was thrown from, busiest first. Single throws from elsewhere are left out when one place was used more. */
+export function standsOf(uses: Use[], reach: number): Stand[] {
+  let left = uses
+  const found: Stand[] = []
+  while (left.length > 0) {
+    const around = (use: Use) => left.filter((u) => distance(u.xy, use.xy) <= reach)
+    const mine = left.map(around).reduce((a, b) => (roundCount(b) > roundCount(a) ? b : a))
+    found.push({ xy: average(mine.map((u) => u.xy)), uses: mine, rounds: roundCount(mine) })
+    left = left.filter((u) => !mine.includes(u))
+  }
+  const repeated = found.filter((s) => s.rounds > 1)
+  return repeated.length > 0 ? repeated : found
 }
 
 const byRounds = (a: Group, b: Group) => b.rounds - a.rounds

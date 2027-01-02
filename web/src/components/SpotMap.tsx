@@ -1,7 +1,7 @@
 import { useCallback, useImperativeHandle, useMemo, useState, type ReactNode, type Ref } from 'react'
 import type { MapInfo, MapShapesFile, OperatorHit, XY } from '../data/types.ts'
 import type { Wall } from '../lib/abilityShapes.ts'
-import type { Group } from '../lib/exact.ts'
+import { isRough, standsOf, type Group, type Stand } from '../lib/exact.ts'
 import type { Circle } from '../lib/labels.ts'
 import type { Mark } from '../lib/marks.ts'
 import { BADGE_ROUNDS, COUNT, heatOf, pileUp, shownAreas, type Pile } from '../lib/piles.ts'
@@ -47,6 +47,11 @@ const MAX_ZOOM = 40
 /** From here on the exact spots show. Before that, the areas. */
 const EXACT_FROM = 2.4
 const SPOT_ZOOM = 18
+/** Throws from this close together share one face, in centimeters and in pixels. */
+const STAND = 300
+const STAND_PIXELS = 60
+/** Only the busiest places say "Stood here". The rest show a number. */
+const NAMED = 1
 
 /** The map on the Habits page. It zooms, and shows each spot as a badge. */
 export function SpotMap({
@@ -98,6 +103,11 @@ export function SpotMap({
   )
   const rare = near && spots && openSpot?.kind !== 'smoke' ? spots.exact.filter((g) => g.rounds < BADGE_ROUNDS && g !== openSpot) : []
   const faint = rare.map((group) => ({ ...place(group.xy), group })).filter((dot) => visible(dot, 4))
+
+  const stands = useMemo(
+    () => (openSpot?.kind === 'smoke' ? standsOf(openSpot.uses, Math.max(STAND, STAND_PIXELS / scale)) : []),
+    [openSpot, scale],
+  )
 
   const over = openSpot ? { ...place(openSpot.xy), radius: openSpot.kind === 'smoke' ? 19 : 48 } : undefined
 
@@ -210,7 +220,7 @@ export function SpotMap({
             <circle key={i} className="spot-rare" cx={dot.x} cy={dot.y} r="3" />
           ))}
           {open?.kind === 'circle' && <circle className="spot-ring" cx={place(open.xy).x} cy={place(open.xy).y} r={open.radius * scale} />}
-          {openSpot?.kind === 'smoke' && <Smoke group={openSpot} at={place(openSpot.xy)} radius={openSpot.radius * scale} stood={openSpot.uses.map((u) => place(u.xy))} />}
+          {openSpot?.kind === 'smoke' && <circle className="smoke-land" data-rough={isRough(openSpot) || undefined} cx={place(openSpot.xy).x} cy={place(openSpot.xy).y} r={openSpot.radius * scale} />}
           {openSpot && openSpot.kind !== 'smoke' && openSpot.uses.map((u, i) => <circle key={i} className="spot-use" cx={place(u.xy).x} cy={place(u.xy).y} r="3.5" />)}
           {ring && <circle className="spot-ring" data-hover="" cx={ring.x} cy={ring.y} r={ring.radius} />}
         </>
@@ -235,8 +245,8 @@ export function SpotMap({
             type="button"
             className="spot-button"
             data-dim={openSpot ? '' : undefined}
-            // The busiest is on top, and the first one the Tab key reaches.
-            style={{ ...at(pile), zIndex: 1 + piles.length - i }}
+            // The busiest is on top, and the first one the Tab key reaches. All stay below the faces of an open spot.
+            style={{ ...at(pile), zIndex: openSpot ? 1 : 1 + piles.length - i }}
             aria-label={`${pile.groups.length > 1 ? `${pile.groups.length} spots at ` : ''}${first.place}, ${first.rounds} rounds`}
             onFocus={(e) => e.target.matches(':focus-visible') && point({ ...pile, touch: false })}
             onBlur={() => point(null)}
@@ -267,6 +277,9 @@ export function SpotMap({
           <Badge group={openSpot} radius={19} heat={heatOf(openSpot.rounds, spots?.exact[0]?.rounds ?? 0)} />
         </span>
       )}
+      {stands.map((stand, i) => (
+        <StoodHere key={i} stand={stand} at={place(stand.xy)} label={i < NAMED} />
+      ))}
       {openSpot?.facing && <FacingMark group={openSpot} facing={openSpot.facing} at={place(openSpot.xy)} radius={openSpot.radius * scale} />}
     </MapStage>
   )
@@ -282,31 +295,13 @@ function Lines({ lines }: { lines: { x: number; y: number }[][] }) {
   )
 }
 
-interface SmokeProps {
-  group: Group
-  at: { x: number; y: number }
-  radius: number
-  stood: { x: number; y: number }[]
-}
-
-/** Where a smoke lands, and a line from every place it was thrown from. */
-function Smoke({ group, at, radius, stood }: SmokeProps) {
+/** One face for each place a smoke was thrown from. */
+function StoodHere({ stand, at: middle, label }: { stand: Stand; at: { x: number; y: number }; label: boolean }) {
   return (
-    <>
-      <circle className="smoke-land" cx={at.x} cy={at.y} r={radius} />
-      {stood.map(({ x, y }, i) => (
-        <path
-          key={i}
-          className="smoke-line"
-          // Many lines on top of each other would hide the map.
-          strokeOpacity={Math.min(0.5, 0.12 + 6 / group.uses.length)}
-          d={`M${x} ${y}L${at.x} ${at.y}`}
-        />
-      ))}
-      {stood.map(({ x, y }, i) => (
-        <circle key={i} className="spot-use" cx={x} cy={y} r="3.5" />
-      ))}
-    </>
+    <span className="stood-here" style={at(middle)}>
+      <AgentPicture agent={stand.uses[0]!.agent} size={24} />
+      <b>{label ? `Stood here, ${stand.rounds} ${stand.rounds === 1 ? 'round' : 'rounds'}` : stand.rounds}</b>
+    </span>
   )
 }
 

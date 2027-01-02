@@ -1,5 +1,5 @@
 import type { Habits, Round } from '../data/types.ts'
-import { byWhat, closeness, hasDirection, roundCount, type Group, type Use } from '../lib/exact.ts'
+import { byWhat, closeness, hasDirection, isRough, roundCount, type Group, type Use } from '../lib/exact.ts'
 import { count, readable, readableDate } from '../lib/names.ts'
 import { byScore, scoreText, type Score } from '../lib/score.ts'
 import { moment, roundsPerStep, usualArrival, usualTime, type TimeRange } from '../lib/times.ts'
@@ -70,7 +70,7 @@ export function SpotTip({ groups, touch, facts }: { groups: Group[]; touch: bool
   const hint = {
     circle: more > 0 ? `${more} more, ${click.toLowerCase()} to see all.` : null,
     area: `All close together. ${click} to see the exact spots.`,
-    smoke: `About the same place each time. ${click} to zoom in.`,
+    smoke: `${isRough(first) ? 'Rough guess of where it lands' : 'About the same place each time'}. ${click} to zoom in.`,
     spot: first.rounds > 2 ? `Same spot each time. ${click} to zoom in.` : `${click} to see ${first.uses.length === 1 ? 'this use' : 'these uses'}.`,
   }[first.kind]
   return (
@@ -139,7 +139,7 @@ function Closeness({ group }: { group: Group }) {
       {group.kind === 'smoke' ? (
         <div>
           <dt>Landing spot</dt>
-          <dd>estimated</dd>
+          <dd>{isRough(group) ? 'rough guess' : 'estimated'}</dd>
         </div>
       ) : (
         <div>

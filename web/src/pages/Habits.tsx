@@ -16,7 +16,7 @@ import { useResource } from '../data/useResource.ts'
 import { usualWalls } from '../lib/abilityShapes.ts'
 import { isAimed, KIND_LABEL, kindOf, type Kind } from '../lib/abilities.ts'
 import {
-  abilityUses, agentsPlayed, areas, belongs, circle, endKnown, exactSpots, heatMarks, landsAway, placeOf, roundCount, roundsWith, toFloor, weaponUses,
+  abilityUses, agentsPlayed, areas, belongs, circle, endKnown, exactSpots, heatMarks, isRough, landsAway, placeOf, roundCount, roundsWith, toFloor, weaponUses,
   type Group,
 } from '../lib/exact.ts'
 import { inRounds, kindsIn, options, playerLabels, selectSample, settings, type Option } from '../lib/filters.ts'
@@ -102,9 +102,9 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
   // A new object every time the link is read, so it is compared by what it says.
   const [from, to] = [time?.from, time?.to]
   const range = useMemo((): TimeRange | null => (from === undefined || to === undefined ? null : { from, to }), [from, to])
-  const everything = useMemo(() => (isWeapon ? weaponUses(found.entries) : abilityUses(found.uses)), [isWeapon, found])
+  const everything = useMemo(() => (isWeapon ? weaponUses(found.entries) : abilityUses(found.uses, true)), [isWeapon, found])
   // Only "Stood" shows where the player was. Elsewhere a use needs a place where it ended up.
-  const all = useMemo(() => (where === 'stood' ? everything : everything.filter(endKnown)), [everything, where])
+  const all = useMemo(() => (where === 'stood' ? everything.map((u) => (u.landing ? { ...u, landing: null, rough: false } : u)) : everything.filter(endKnown)), [everything, where])
   const uses = useMemo(() => all.filter((u) => inRange(u.t, range)), [all, range])
   const left = everything.filter((u) => inRange(u.t, range)).length - uses.length
   const timed = useMemo(
@@ -120,13 +120,14 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
   )
 
   const exact = where === 'exact'
+  const badges = exact || (where === 'stood' && !isWeapon)
   const spots = useMemo(() => {
-    if (!exact) return null
+    if (!badges) return null
     const walls = shapes?.maps[map]?.walls
     const floor = (xy: XY) => (walls ? toFloor(walls, xy) : xy)
     const exactly = exactSpots(uses, map, floor)
     return { exact: exactly, areas: areas(exactly, map, floor) }
-  }, [exact, uses, map, shapes])
+  }, [badges, uses, map, shapes])
   const marks = useMemo(() => heatMarks(uses, where), [uses, where])
   // Only the most common wall, until someone picks the ability.
   const walls = useMemo(() => (exact ? usualWalls(uses).slice(0, ability === 'toxic-screen' ? undefined : 1) : []), [exact, uses, ability])
@@ -390,7 +391,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
           legend={
             <>
               <Key where={where} open={open} uses={uses} />
-              {left > 0 && !open && <span>{count(left, 'use')} not shown, because we don't know where {left === 1 ? 'it' : 'they'} landed</span>}
+              {left > 0 && !open && <span>{count(left, 'use')} not shown, because we can't guess where {left === 1 ? 'it' : 'they'} ended up. "Stood" shows {left === 1 ? 'it' : 'them'}</span>}
               {walls.length > 0 && !open && (
                 <span>
                   <i className="key-wall" /> Viper's wall, and how often it goes there
@@ -419,7 +420,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
             facts={facts}
             onClose={() => {
               setOpened({ group: null, from: uses })
-              if (exact) mapHandle.current?.home()
+              if (badges) mapHandle.current?.home()
             }}
           />
         ) : picked?.length === 0 ? (
@@ -442,14 +443,14 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
           />
         ) : (
           <div>
-            <h2>{exact ? 'Most used spots' : 'Most common habits'}</h2>
+            <h2>{badges ? 'Most used spots' : 'Most common habits'}</h2>
             {listed.length > 0 ? (
-              <SpotList groups={listed} facts={facts} most={exact ? listed[0]!.rounds : null} onOpen={choose} onPoint={setPointed} />
+              <SpotList groups={listed} facts={facts} most={badges ? listed[0]!.rounds : null} onOpen={choose} onPoint={setPointed} />
             ) : (
               <p className="muted">
                 No exact spot was used in {REPEATED} or more rounds.{' '}
-                <button type="button" className="text-button" onClick={() => restart({ where: 'stood' })}>
-                  {isWeapon ? 'Show the heatmap' : 'Show where they stood'}
+                <button type="button" className="text-button" onClick={() => restart({ where: isWeapon ? 'stood' : 'landed' })}>
+                  Show the heatmap
                 </button>
               </p>
             )}
@@ -489,12 +490,14 @@ function Key({ where, open, uses }: { where: Where; open: Group | null; uses: Re
   if (open && open.kind !== 'circle') {
     return (
       <>
-        <span>
-          <i className="key-use" /> Where they stood
-        </span>
+        {open.kind !== 'smoke' && (
+          <span>
+            <i className="key-use" /> Where they stood
+          </span>
+        )}
         {open.kind === 'smoke' && (
           <span>
-            <i className="key-land" /> About where it landed (estimated)
+            <i className={isRough(open) ? 'key-land key-rough' : 'key-land'} /> {isRough(open) ? 'Rough guess of where it landed, can be 10 m off' : 'About where it landed (estimated)'}
           </span>
         )}
         {open.facing && (
@@ -511,19 +514,25 @@ function Key({ where, open, uses }: { where: Where; open: Group | null; uses: Re
   }
   if (uses.length === 0) return null
   const away = uses.filter(landsAway).length
+  const badges = where === 'exact' || (where === 'stood' && uses[0]!.ability !== null)
   const text =
     where === 'stood' || uses[0]!.ability === null
       ? 'Shows where the player stood'
       : away === 0
         ? 'Shows where it was used'
-        : `Landing spots are estimated${away < uses.length ? '. The rest shows where it was used' : ''}`
+        : `Landing spots are estimated${where === 'landed' && uses.some((u) => u.rough) ? ', and some are rough guesses' : ''}${away < uses.length ? '. The rest shows where it was used' : ''}`
   return (
     <>
       <span>{text}</span>
+      {where === 'exact' && uses.some((u) => u.rough) && (
+        <span>
+          <i className="key-land key-rough" /> Dashed: rough guess, can be 10 m off
+        </span>
+      )}
       <span className="key-heat">
-        Rarely {where === 'exact' && <i className="key-small" />}
+        Rarely {badges && <i className="key-small" />}
         <i className="key-ramp" />
-        {where === 'exact' && <i className="key-big" />} Most often
+        {badges && <i className="key-big" />} Most often
       </span>
     </>
   )

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AbilityUse, XY } from '../src/data/types.ts'
 import {
-  abilityUses, agentsPlayed, aimHeight, areas, belongs, circle, closeness, exactSpots, roundsWith, toFloor, weaponUses,
+  abilityUses, agentsPlayed, aimHeight, areas, belongs, circle, closeness, exactSpots, isRough, landsAway, roundsWith, standsOf, toFloor, weaponUses,
 } from '../src/lib/exact.ts'
 import { onFloor } from '../src/lib/spots.ts'
 import { placeLetters } from '../src/lib/labels.ts'
@@ -148,5 +148,29 @@ describe('text on a map that zooms', () => {
   it('moves a letter off a badge', () => {
     const [letter] = placeLetters([{ name: 'A', x: 200, y: 200 }], 38, 60, { ...space, badges: [{ x: 200, y: 200, radius: 15 }] })
     expect(Math.hypot(letter!.x + letter!.width / 2 - 200, letter!.y + letter!.height / 2 - 200)).toBeGreaterThan(15)
+  })
+})
+
+describe('rough guesses', () => {
+  const thrown = (from: XY, extra: Partial<AbilityUse>, in_: (typeof rounds)[number]) => use(in_, 'p1', 'fade', 'haunt', { cast_xy: from, landing_estimate_xy: null, ...extra })
+
+  it('are only used when asked for, and never replace an estimate', () => {
+    const both = thrown([0, 0], { landing_estimate_xy: [900, 0], landing_guess_xy: [500, 0] }, rounds[0]!)
+    const guess = thrown([0, 0], { landing_guess_xy: [500, 0] }, rounds[0]!)
+    expect(abilityUses([guess])[0]).toMatchObject({ landing: null, rough: false })
+    expect(abilityUses([guess, both], true)).toMatchObject([{ landing: [500, 0], rough: true }, { landing: [900, 0], rough: false }])
+    expect(landsAway(abilityUses([guess], true)[0]!)).toBe(true)
+  })
+
+  it('mark a spot when most of its landings are guesses', () => {
+    const spot = (guesses: number) =>
+      exactSpots(abilityUses(rounds.slice(0, 3).map((r, i) => thrown([0, 0], i < guesses ? { landing_guess_xy: [500, 0] } : { landing_estimate_xy: [500, 0] }, r)), true), 'beta')[0]!
+    expect([spot(3), spot(2), spot(1)].map(isRough)).toEqual([true, true, false])
+  })
+
+  it('gather throws from one place, and leave out single ones from elsewhere', () => {
+    const from = (places: XY[]) => standsOf(abilityUses(places.map((p, i) => thrown(p, {}, rounds[i]!))), 300).map((s) => s.rounds)
+    expect(from([[0, 0], [100, 0], [5000, 0]])).toEqual([2])
+    expect(from([[0, 0], [5000, 0]])).toEqual([1, 1])
   })
 })
