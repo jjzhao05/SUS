@@ -119,7 +119,7 @@ function Plan({ habits, map, info, shapes, params }: ReportData) {
               legend={
                 heat.length > 0 && (
                   <>
-                    {heat.some((t) => t.estimated) && <span>Smoke spots are estimated</span>}
+                    {heat.some((t) => t.estimated) && <span>Landing spots are estimated</span>}
                     <span className="key-heat">
                       Rarely <i className="key-ramp" /> Most often
                     </span>

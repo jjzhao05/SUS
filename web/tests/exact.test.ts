@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AbilityUse, XY } from '../src/data/types.ts'
 import {
-  abilityUses, agentsPlayed, aimHeight, areas, belongs, circle, closeness, exactSpots, roundsWith, toFloor, weaponUses,
+  abilityUses, agentsPlayed, aimHeight, areas, belongs, circle, closeness, exactSpots, isRough, landsAway, roundsWith, standsOf, toFloor, weaponUses,
 } from '../src/lib/exact.ts'
 import { onFloor } from '../src/lib/spots.ts'
 import { placeLetters } from '../src/lib/labels.ts'
@@ -54,18 +54,22 @@ describe('exact spots', () => {
   })
 })
 
-describe('smokes', () => {
+describe('landing spots', () => {
   const smoke = (x: number, y: number, ability = 'dark-cover') => uses(ability, [{ landing_estimate_xy: [x, y], cast_xy: [9000, 9000] }])
-  it('joins squares side by side, whoever stood where, but not diagonal ones', () => {
-    const groups = exactSpots([...smoke(500, 500), ...uses('dark-cover', [{ landing_estimate_xy: [1500, 500], cast_xy: [0, 0] }], 1)], 'haven')
+  it('joins close ones on the most used spot, whoever stood where', () => {
+    const more = uses('dark-cover', [{ landing_estimate_xy: [800, 500] }, { landing_estimate_xy: [800, 500], cast_xy: [0, 0] }], 1)
+    const groups = exactSpots([...smoke(500, 500), ...more], 'haven')
     expect(groups).toHaveLength(1)
-    expect(groups[0]).toMatchObject({ kind: 'smoke', xy: [1000, 500], rounds: 2 })
-    // Far from each other, and from any shared callout.
-    expect(exactSpots([...smoke(500, 500), ...smoke(20500, 500)], 'haven')).toHaveLength(2)
+    expect(groups[0]).toMatchObject({ kind: 'smoke', xy: [800, 500], rounds: 3 })
   })
-  it('stays where the player stood without an estimate, and for walls', () => {
-    expect(exactSpots(uses('cyber-cage', [{}]), 'beta')[0]!.kind).toBe('spot')
-    expect(exactSpots(uses('barrier-orb', [{ landing_estimate_xy: [500, 500] }]), 'beta')[0]).toMatchObject({ kind: 'spot', xy: [100, 100] })
+  it('keeps two doorways 7 m apart', () => {
+    expect(exactSpots([...smoke(500, 500), ...smoke(1200, 500)], 'haven')).toHaveLength(2)
+  })
+  it('puts anything with a landing spot there, and the rest where the player was', () => {
+    expect(exactSpots(uses('trapwire', [{}]), 'beta')[0]!.kind).toBe('spot')
+    for (const ability of ['barrier-orb', 'snake-bite', 'recon-bolt']) {
+      expect(exactSpots(uses(ability, [{ landing_estimate_xy: [500, 500] }]), 'beta')[0]).toMatchObject({ kind: 'smoke', xy: [500, 500] })
+    }
   })
 })
 
@@ -144,5 +148,29 @@ describe('text on a map that zooms', () => {
   it('moves a letter off a badge', () => {
     const [letter] = placeLetters([{ name: 'A', x: 200, y: 200 }], 38, 60, { ...space, badges: [{ x: 200, y: 200, radius: 15 }] })
     expect(Math.hypot(letter!.x + letter!.width / 2 - 200, letter!.y + letter!.height / 2 - 200)).toBeGreaterThan(15)
+  })
+})
+
+describe('rough guesses', () => {
+  const thrown = (from: XY, extra: Partial<AbilityUse>, in_: (typeof rounds)[number]) => use(in_, 'p1', 'fade', 'haunt', { cast_xy: from, landing_estimate_xy: null, ...extra })
+
+  it('are only used when asked for, and never replace an estimate', () => {
+    const both = thrown([0, 0], { landing_estimate_xy: [900, 0], landing_guess_xy: [500, 0] }, rounds[0]!)
+    const guess = thrown([0, 0], { landing_guess_xy: [500, 0] }, rounds[0]!)
+    expect(abilityUses([guess])[0]).toMatchObject({ landing: null, rough: false })
+    expect(abilityUses([guess, both], true)).toMatchObject([{ landing: [500, 0], rough: true }, { landing: [900, 0], rough: false }])
+    expect(landsAway(abilityUses([guess], true)[0]!)).toBe(true)
+  })
+
+  it('mark a spot when most of its landings are guesses', () => {
+    const spot = (guesses: number) =>
+      exactSpots(abilityUses(rounds.slice(0, 3).map((r, i) => thrown([0, 0], i < guesses ? { landing_guess_xy: [500, 0] } : { landing_estimate_xy: [500, 0] }, r)), true), 'beta')[0]!
+    expect([spot(3), spot(2), spot(1)].map(isRough)).toEqual([true, true, false])
+  })
+
+  it('gather throws from one place, and leave out single ones from elsewhere', () => {
+    const from = (places: XY[]) => standsOf(abilityUses(places.map((p, i) => thrown(p, {}, rounds[i]!))), 300).map((s) => s.rounds)
+    expect(from([[0, 0], [100, 0], [5000, 0]])).toEqual([2])
+    expect(from([[0, 0], [5000, 0]])).toEqual([1, 1])
   })
 })

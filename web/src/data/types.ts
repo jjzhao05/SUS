@@ -60,6 +60,8 @@ export interface AbilityUse {
   aim: XY | null
   /** Only for smokes and walls, within about 10 m. */
   landing_estimate_xy?: XY | null
+  /** A rough guess for throws without an estimate, often within 5 m but sometimes 10 m or more off. */
+  landing_guess_xy?: XY | null
 }
 
 export interface OperatorHit {
@@ -95,7 +97,7 @@ export interface OperatorEntry {
 export interface ExtrasFile {
   version: 1
   rounds: Record<string, [patch: string, agents: string[], usedAgainst: string[]]>
-  abilities: [round: string, phase: 0 | 1, player: string, agent: string, ability: string, t: number, x: number, y: number, aimX: number, aimY: number][]
+  abilities: [round: string, phase: 0 | 1, player: string, agent: string, ability: string, t: number, x: number, y: number, aimX: number, aimY: number, landX?: number | null, landY?: number | null, guessX?: number, guessY?: number][]
   /** Operator hits after the spike plant. */
   shots: [
     player: string, agent: string, t: number, x: number, y: number,

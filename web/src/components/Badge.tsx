@@ -1,4 +1,4 @@
-import type { Group } from '../lib/exact.ts'
+import { isRough, type Group } from '../lib/exact.ts'
 import { heatRamp } from './mapParts.tsx'
 import { rampColor } from '../lib/heat.ts'
 import { AbilityIcon } from './AbilityIcon.tsx'
@@ -23,7 +23,7 @@ export function Badge({ group, radius, heat, filled, icon }: Props) {
   const ability = icon ?? group.uses[0]!.ability
   const style = { '--heat': heatCss(heat), width: 2 * radius, height: 2 * radius } as React.CSSProperties
   return (
-    <span className="badge" data-filled={filled || undefined} style={style} aria-hidden="true">
+    <span className="badge" data-filled={filled || undefined} data-rough={isRough(group) || undefined} style={style} aria-hidden="true">
       {ability ? <AbilityIcon id={ability} /> : <AgentPicture agent={agent} size={Math.round(radius * 1.5)} />}
     </span>
   )

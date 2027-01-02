@@ -87,7 +87,7 @@ export function PlanPaper({ team, map, info, shapes, basis, plans, players, labe
               </section>
             ))}
           </div>
-          {plans.some((p) => p.suggestions.some((s) => s.estimated)) && <small>Smoke and wall spots are estimated.</small>}
+          {plans.some((p) => p.suggestions.some((s) => s.estimated)) && <small>Landing spots are estimated.</small>}
           <div className="paper-foot">
             <section>
               <h3>Players and agents</h3>

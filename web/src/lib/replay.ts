@@ -217,6 +217,11 @@ export function knownAt(replay: Pick<Replay, 'snapshots' | 'players'>, t: number
 
 const ago = (seconds: number) => (seconds < 1 ? 'just now' : `${Math.round(seconds)}s ago`)
 
+/** What the model counts as smokes and walls, from landings.py. */
+const SMOKES_AND_WALLS = new Set(
+  'dark-cover ruse nebula-dissipate cloudburst cove cascade high-tide blaze fast-lane barrier-orb barrier-mesh'.split(' '),
+)
+
 export function evidence(sign: string, replay: Replay, index: number, casts: AbilityUse[], info: MapInfo): string | null {
   const now = replay.snapshots[index]!
   const alive = now.health.map((h) => h > 0)
@@ -238,7 +243,7 @@ export function evidence(sign: string, replay: Replay, index: number, casts: Abi
   }
   const isSmoke = sign === "attackers' smokes and walls"
   if (isSmoke || sign === "attackers' ability use") {
-    const last = casts.filter((c) => c.t <= now.t && isSmoke === Boolean(c.landing_estimate_xy)).sort((a, b) => b.t - a.t)[0]
+    const last = casts.filter((c) => c.t <= now.t && isSmoke === SMOKES_AND_WALLS.has(c.ability)).sort((a, b) => b.t - a.t)[0]
     if (!last) return 'None used yet'
     const spot = last.landing_estimate_xy ? ` near ${describeSpot(last.landing_estimate_xy, replay.map)}` : ''
     return `Last: ${readable(last.ability)}${spot}, ${ago(now.t - last.t)}`

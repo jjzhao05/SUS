@@ -1,6 +1,7 @@
 import { useCallback, useImperativeHandle, useMemo, useState, type ReactNode, type Ref } from 'react'
 import type { MapInfo, MapShapesFile, OperatorHit, XY } from '../data/types.ts'
-import type { Group } from '../lib/exact.ts'
+import type { Wall } from '../lib/abilityShapes.ts'
+import { isRough, standsOf, type Group, type Stand } from '../lib/exact.ts'
 import type { Circle } from '../lib/labels.ts'
 import type { Mark } from '../lib/marks.ts'
 import { BADGE_ROUNDS, COUNT, heatOf, pileUp, shownAreas, type Pile } from '../lib/piles.ts'
@@ -24,6 +25,8 @@ interface Props {
   marks: Mark[]
   /** Exact spots and, for the zoomed-out map, the areas around them. Null shows only the heatmap. */
   spots: { exact: Group[]; areas: Group[] } | null
+  /** Where they usually put Viper's wall. */
+  walls: Wall[]
   open: Group | null
   /** What the pointer is on in the list. */
   pointed: Group | null
@@ -44,10 +47,15 @@ const MAX_ZOOM = 40
 /** From here on the exact spots show. Before that, the areas. */
 const EXACT_FROM = 2.4
 const SPOT_ZOOM = 18
+/** Throws from this close together share one face, in centimeters and in pixels. */
+const STAND = 300
+const STAND_PIXELS = 60
+/** Only the busiest places say "Stood here". The rest show a number. */
+const NAMED = 1
 
 /** The map on the Habits page. It zooms, and shows each spot as a badge. */
 export function SpotMap({
-  ref, map, info, shapes, marks, spots, open, pointed, hits, facing, description, names, onNames, groupAt, onHover, onOpen, tip,
+  ref, map, info, shapes, marks, spots, walls, open, pointed, hits, facing, description, names, onNames, groupAt, onHover, onOpen, tip,
 }: Props) {
   const view = useZoomMap({ map, info, shapes, most: MAX_ZOOM })
   const { clip, shape, projection, size, zoom, scale, fit, left, top, place, pixels, visible, flyTo, latest } = view
@@ -95,6 +103,11 @@ export function SpotMap({
   )
   const rare = near && spots && openSpot?.kind !== 'smoke' ? spots.exact.filter((g) => g.rounds < BADGE_ROUNDS && g !== openSpot) : []
   const faint = rare.map((group) => ({ ...place(group.xy), group })).filter((dot) => visible(dot, 4))
+
+  const stands = useMemo(
+    () => (openSpot?.kind === 'smoke' ? standsOf(openSpot.uses, Math.max(STAND, STAND_PIXELS / scale)) : []),
+    [openSpot, scale],
+  )
 
   const over = openSpot ? { ...place(openSpot.xy), radius: openSpot.kind === 'smoke' ? 19 : 48 } : undefined
 
@@ -148,6 +161,9 @@ export function SpotMap({
     else choose(found)
   }
 
+  const chosen = new Set((under?.groups ?? (pointed ? [pointed] : openSpot ? [openSpot] : [])).flatMap((g) => g.uses))
+  const isOff = (wall: Wall) => chosen.size > 0 && !wall.uses.some((u) => chosen.has(u))
+
   const ring = under ? { ...under, radius: spots ? under.radius + 5 : under.radius } : pointed && zoomRing(pointed)
   function zoomRing(group: Group) {
     return { ...place(group.xy), radius: group.kind === 'circle' ? group.radius * scale : Math.max(group.radius * scale, 24) }
@@ -192,11 +208,19 @@ export function SpotMap({
               <circle key={i} cx={pile.x} cy={pile.y} r={pile.radius * 2.3} fill={`url(#${clip}-${i})`} />
             ))}
           </g>
+          {walls.map((wall, i) => (
+            <polygon key={i} className="usual-wall" data-through="" data-off={isOff(wall) ? '' : undefined} points={wall.corners.map(place).map(({ x, y }) => `${x},${y}`).join(' ')} />
+          ))}
+          <g clipPath={shape ? `url(#${clip})` : undefined}>
+            {walls.map((wall, i) => (
+              <polygon key={i} className="usual-wall" data-off={isOff(wall) ? '' : undefined} fillOpacity={0.3 + 0.6 * wall.share} points={wall.corners.map(place).map(({ x, y }) => `${x},${y}`).join(' ')} />
+            ))}
+          </g>
           {faint.map((dot, i) => (
             <circle key={i} className="spot-rare" cx={dot.x} cy={dot.y} r="3" />
           ))}
           {open?.kind === 'circle' && <circle className="spot-ring" cx={place(open.xy).x} cy={place(open.xy).y} r={open.radius * scale} />}
-          {openSpot?.kind === 'smoke' && <Smoke group={openSpot} at={place(openSpot.xy)} radius={openSpot.radius * scale} stood={openSpot.uses.map((u) => place(u.xy))} />}
+          {openSpot?.kind === 'smoke' && <circle className="smoke-land" data-rough={isRough(openSpot) || undefined} cx={place(openSpot.xy).x} cy={place(openSpot.xy).y} r={openSpot.radius * scale} />}
           {openSpot && openSpot.kind !== 'smoke' && openSpot.uses.map((u, i) => <circle key={i} className="spot-use" cx={place(u.xy).x} cy={place(u.xy).y} r="3.5" />)}
           {ring && <circle className="spot-ring" data-hover="" cx={ring.x} cy={ring.y} r={ring.radius} />}
         </>
@@ -221,8 +245,8 @@ export function SpotMap({
             type="button"
             className="spot-button"
             data-dim={openSpot ? '' : undefined}
-            // The busiest is on top, and the first one the Tab key reaches.
-            style={{ ...at(pile), zIndex: 1 + piles.length - i }}
+            // The busiest is on top, and the first one the Tab key reaches. All stay below the faces of an open spot.
+            style={{ ...at(pile), zIndex: openSpot ? 1 : 1 + piles.length - i }}
             aria-label={`${pile.groups.length > 1 ? `${pile.groups.length} spots at ` : ''}${first.place}, ${first.rounds} rounds`}
             onFocus={(e) => e.target.matches(':focus-visible') && point({ ...pile, touch: false })}
             onBlur={() => point(null)}
@@ -240,11 +264,22 @@ export function SpotMap({
           </button>
         )
       })}
+      {walls.map((wall, i) => {
+        const [a, b] = [place(wall.corners[0]!), place(wall.corners[2]!)]
+        return !isOff(wall) && (
+          <span key={i} className="wall-share" style={at({ x: a.x + (b.x - a.x) * 0.4, y: a.y + (b.y - a.y) * 0.4 })}>
+            {Math.round(100 * wall.share)}%
+          </span>
+        )
+      })}
       {openSpot?.kind === 'smoke' && (
         <span className="spot-button" style={at(place(openSpot.xy))}>
           <Badge group={openSpot} radius={19} heat={heatOf(openSpot.rounds, spots?.exact[0]?.rounds ?? 0)} />
         </span>
       )}
+      {stands.map((stand, i) => (
+        <StoodHere key={i} stand={stand} at={place(stand.xy)} label={i < NAMED} />
+      ))}
       {openSpot?.facing && <FacingMark group={openSpot} facing={openSpot.facing} at={place(openSpot.xy)} radius={openSpot.radius * scale} />}
     </MapStage>
   )
@@ -260,34 +295,13 @@ function Lines({ lines }: { lines: { x: number; y: number }[][] }) {
   )
 }
 
-interface SmokeProps {
-  group: Group
-  at: { x: number; y: number }
-  radius: number
-  stood: { x: number; y: number }[]
-}
-
-/** Where a smoke lands, and a line from every place it was thrown from. */
-function Smoke({ group, at, radius, stood }: SmokeProps) {
+/** One face for each place a smoke was thrown from. */
+function StoodHere({ stand, at: middle, label }: { stand: Stand; at: { x: number; y: number }; label: boolean }) {
   return (
-    <>
-      <circle className="smoke-land" cx={at.x} cy={at.y} r={radius} />
-      {stood.map(({ x, y }, i) => {
-        const [dx, dy] = [at.x - x, at.y - y]
-        return (
-          <path
-            key={i}
-            className="smoke-line"
-            // Many lines on top of each other would hide the map.
-            strokeOpacity={Math.min(0.5, 0.12 + 6 / group.uses.length)}
-            d={`M${x} ${y}Q${x + dx / 2 - dy * 0.15} ${y + dy / 2 + dx * 0.15} ${at.x} ${at.y}`}
-          />
-        )
-      })}
-      {stood.map(({ x, y }, i) => (
-        <circle key={i} className="spot-use" cx={x} cy={y} r="3.5" />
-      ))}
-    </>
+    <span className="stood-here" style={at(middle)}>
+      <AgentPicture agent={stand.uses[0]!.agent} size={24} />
+      <b>{label ? `Stood here, ${stand.rounds} ${stand.rounds === 1 ? 'round' : 'rounds'}` : stand.rounds}</b>
+    </span>
   )
 }
 
