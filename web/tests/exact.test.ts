@@ -54,18 +54,22 @@ describe('exact spots', () => {
   })
 })
 
-describe('smokes', () => {
+describe('landing spots', () => {
   const smoke = (x: number, y: number, ability = 'dark-cover') => uses(ability, [{ landing_estimate_xy: [x, y], cast_xy: [9000, 9000] }])
-  it('joins squares side by side, whoever stood where, but not diagonal ones', () => {
-    const groups = exactSpots([...smoke(500, 500), ...uses('dark-cover', [{ landing_estimate_xy: [1500, 500], cast_xy: [0, 0] }], 1)], 'haven')
+  it('joins close ones on the most used spot, whoever stood where', () => {
+    const more = uses('dark-cover', [{ landing_estimate_xy: [800, 500] }, { landing_estimate_xy: [800, 500], cast_xy: [0, 0] }], 1)
+    const groups = exactSpots([...smoke(500, 500), ...more], 'haven')
     expect(groups).toHaveLength(1)
-    expect(groups[0]).toMatchObject({ kind: 'smoke', xy: [1000, 500], rounds: 2 })
-    // Far from each other, and from any shared callout.
-    expect(exactSpots([...smoke(500, 500), ...smoke(20500, 500)], 'haven')).toHaveLength(2)
+    expect(groups[0]).toMatchObject({ kind: 'smoke', xy: [800, 500], rounds: 3 })
   })
-  it('stays where the player stood without an estimate, and for walls', () => {
-    expect(exactSpots(uses('cyber-cage', [{}]), 'beta')[0]!.kind).toBe('spot')
-    expect(exactSpots(uses('barrier-orb', [{ landing_estimate_xy: [500, 500] }]), 'beta')[0]).toMatchObject({ kind: 'spot', xy: [100, 100] })
+  it('keeps two doorways 7 m apart', () => {
+    expect(exactSpots([...smoke(500, 500), ...smoke(1200, 500)], 'haven')).toHaveLength(2)
+  })
+  it('puts anything with a landing spot there, and the rest where the player was', () => {
+    expect(exactSpots(uses('trapwire', [{}]), 'beta')[0]!.kind).toBe('spot')
+    for (const ability of ['barrier-orb', 'snake-bite', 'recon-bolt']) {
+      expect(exactSpots(uses(ability, [{ landing_estimate_xy: [500, 500] }]), 'beta')[0]).toMatchObject({ kind: 'smoke', xy: [500, 500] })
+    }
   })
 })
 

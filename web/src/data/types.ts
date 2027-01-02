@@ -95,7 +95,7 @@ export interface OperatorEntry {
 export interface ExtrasFile {
   version: 1
   rounds: Record<string, [patch: string, agents: string[], usedAgainst: string[]]>
-  abilities: [round: string, phase: 0 | 1, player: string, agent: string, ability: string, t: number, x: number, y: number, aimX: number, aimY: number][]
+  abilities: [round: string, phase: 0 | 1, player: string, agent: string, ability: string, t: number, x: number, y: number, aimX: number, aimY: number, landX?: number, landY?: number][]
   /** Operator hits after the spike plant. */
   shots: [
     player: string, agent: string, t: number, x: number, y: number,

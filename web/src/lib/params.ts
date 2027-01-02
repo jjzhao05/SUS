@@ -11,7 +11,7 @@ export type Where = 'exact' | 'stood' | 'landed'
 const VIEWS: View[] = ['abilities', 'operator', 'odin']
 
 /** The types of utility that are on before anyone changes them. */
-export const FIRST_KINDS: readonly Kind[] = ['recon', 'traps']
+export const FIRST_KINDS: readonly Kind[] = ['smokes', 'traps']
 
 /** Everything a report link holds. Null means nothing chosen, or "All" for players, agent and ability. */
 export interface ReportParams {

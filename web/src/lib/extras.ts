@@ -21,11 +21,11 @@ export function withExtras(team: TeamFile, extras: ExtrasFile | null): Habits {
     return round && { round: id, map: round.map, side: round.side }
   }
 
-  for (const [id, phase, player, agent, ability, t, x, y, aimX, aimY] of extras.abilities) {
+  for (const [id, phase, player, agent, ability, t, x, y, aimX, aimY, landX, landY] of extras.abilities) {
     const round = about(id)
     if (!round) continue
     const aim: XY | null = aimX || aimY ? [aimX, aimY] : null
-    abilities.push({ ...round, player, agent, ability, t, phase: phase === 0 ? 'before' : 'after', cast_xy: [x, y], aim })
+    abilities.push({ ...round, player, agent, ability, t, phase: phase === 0 ? 'before' : 'after', cast_xy: [x, y], aim, landing_estimate_xy: place(landX ?? null, landY ?? null) ?? null })
   }
 
   const operators = new Map(team.operators.map((e) => [`${e.round}|${e.player}`, e]))

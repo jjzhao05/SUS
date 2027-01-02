@@ -55,8 +55,20 @@ export const roundCount = (uses: Use[]) => new Set(uses.map((u) => u.round)).siz
 export const hasDirection = (ability: string | null) =>
   ability !== null && isAimed(ability) && (kindOf(ability) !== 'traps' || ability === 'turret')
 
-/** Smokes are placed from far away, so they belong to where they land when that is known. */
-export const landsAway = (use: Use) => use.landing !== null && use.ability !== null && kindOf(use.ability) === 'smokes'
+/** Anything with a known landing spot belongs there, not where the player stood. */
+export const landsAway = (use: Use) => use.landing !== null && use.ability !== null
+
+/** Used on the player, or starting right there, such as Viper's wall and dashes. */
+const AT_PLAYER = new Set(
+  (
+    "toxic-screen viper's-pit tailwind updraft high-gear light-speed refract double-tap dimensional-drift regrowth devour " +
+    "not-dead-yet pick-me-up null-cmd headhunter tour-de-force hunter's-fury nightfall rolling-thunder contingency convergent-paths"
+  ).split(' '),
+)
+
+/** Whether the map can show where a use ended up. Traps and what happens at the player can, anything else needs a landing spot. */
+export const endKnown = ({ ability, landing }: Use) =>
+  ability === null || landing !== null || kindOf(ability) === 'traps' || AT_PLAYER.has(ability)
 
 /** Where a use is drawn. */
 export const placeOf = (use: Use, where: Where): XY =>
@@ -133,23 +145,22 @@ function lineups(uses: Use[], map: string): Group[] {
     })
 }
 
-/** Landing estimates are the middles of 10 m squares. This reaches the squares next to one, but not the diagonal ones. */
-const NEXT_SQUARE = 1100
+/** Landing spots this close count as one. Omen's are at least 7 m apart, so two doorways never join. */
+const SAME_LANDING = 500
 const SMOKE_RADIUS = 600
 
-/** Uses of one smoke that land on neighboring squares, or close to the same callout. */
+/** Uses of one ability that land close together. The group sits on its most used landing spot, not in between. */
 function smokes(uses: Use[], map: string, floor: (xy: XY) => XY): Group[] {
   let squares = [...Map.groupBy(uses, (u) => u.landing!.join()).values()].sort((a, b) => roundCount(b) - roundCount(a))
-  const places = new Map<string, Use[]>()
+  const groups: { middle: XY; mine: Use[] }[] = []
   while (squares.length > 0) {
     const middle = squares[0]![0]!.landing!
-    const near = (square: Use[]) => distance(square[0]!.landing!, middle) <= NEXT_SQUARE
-    const place = describeSpot(middle, map)
-    places.set(place, [...(places.get(place) ?? []), ...squares.filter(near).flat()])
+    const near = (square: Use[]) => distance(square[0]!.landing!, middle) <= SAME_LANDING
+    groups.push({ middle, mine: squares.filter(near).flat() })
     squares = squares.filter((square) => !near(square))
   }
-  return [...places].map(([place, mine]): Group => ({
-    kind: 'smoke', xy: floor(average(mine.map((u) => u.landing!))), radius: SMOKE_RADIUS, place, what: mine[0]!.what,
+  return groups.map(({ middle, mine }): Group => ({
+    kind: 'smoke', xy: floor(middle), radius: SMOKE_RADIUS, place: describeSpot(middle, map), what: mine[0]!.what,
     uses: mine, rounds: roundCount(mine), facing: null, parts: [],
   }))
 }

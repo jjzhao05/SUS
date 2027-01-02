@@ -3427,3 +3427,21 @@ textarea::placeholder {
     visibility: visible;
   }
 }
+
+.stage-marks > .ability-shapes { inset: 0; transform: none; pointer-events: none; }
+.ability-shapes [data-side] { --team: var(--attack); }
+.ability-shapes [data-side='defense'] { --team: #3b8fe8; }
+.ability-shapes path[data-ability] { fill: var(--team); fill-opacity: 0.35; stroke: var(--team); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.ability-shapes path[data-ability='toxic-screen'], .ability-shapes path[data-ability='fast-lane'] { fill-opacity: 0.9; }
+.ability-shapes .onward path { fill: none; stroke: var(--team); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.ability-shapes .onward stop { stop-color: var(--team); }
+.ability-shapes .onward path[data-ability] { fill-opacity: 1; stroke: none; }
+.shape-icon { display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--attack); border-radius: 50%; background: #0d1117; pointer-events: none; }
+.shape-icon[data-side='defense'] { border-color: #3b8fe8; }
+.shape-icon .ability-icon { width: 15px; height: 15px; }
+.usual-wall { fill: rgb(70 220 130); stroke: rgb(140 255 180); stroke-width: 1px; }
+.usual-wall[data-off] { opacity: 0.2; }
+.wall-share { padding: 1px 6px; border-radius: 4px; background: rgb(10 20 16 / 85%); color: rgb(170 255 200); font: 600 12px/1.4 var(--sans); pointer-events: none; }
+.key-wall { width: 16px; height: 4px; background: rgb(70 220 130); }
+.ability-shapes .in-walls { fill: var(--team); fill-opacity: 0.25; }
+.usual-wall[data-through] { fill-opacity: 0.2; stroke: none; }

@@ -13,9 +13,10 @@ import { PLAYER_HEAT } from '../config.ts'
 import { loadLeague } from '../data/source.ts'
 import type { Habits, MapInfo, Phase, SiteName, XY } from '../data/types.ts'
 import { useResource } from '../data/useResource.ts'
+import { usualWalls } from '../lib/abilityShapes.ts'
 import { isAimed, KIND_LABEL, kindOf, type Kind } from '../lib/abilities.ts'
 import {
-  abilityUses, agentsPlayed, areas, belongs, circle, exactSpots, heatMarks, landsAway, placeOf, roundCount, roundsWith, toFloor, weaponUses,
+  abilityUses, agentsPlayed, areas, belongs, circle, endKnown, exactSpots, heatMarks, landsAway, placeOf, roundCount, roundsWith, toFloor, weaponUses,
   type Group,
 } from '../lib/exact.ts'
 import { inRounds, kindsIn, options, playerLabels, selectSample, settings, type Option } from '../lib/filters.ts'
@@ -101,8 +102,11 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
   // A new object every time the link is read, so it is compared by what it says.
   const [from, to] = [time?.from, time?.to]
   const range = useMemo((): TimeRange | null => (from === undefined || to === undefined ? null : { from, to }), [from, to])
-  const all = useMemo(() => (isWeapon ? weaponUses(found.entries) : abilityUses(found.uses)), [isWeapon, found])
+  const everything = useMemo(() => (isWeapon ? weaponUses(found.entries) : abilityUses(found.uses)), [isWeapon, found])
+  // Only "Stood" shows where the player was. Elsewhere a use needs a place where it ended up.
+  const all = useMemo(() => (where === 'stood' ? everything : everything.filter(endKnown)), [everything, where])
   const uses = useMemo(() => all.filter((u) => inRange(u.t, range)), [all, range])
+  const left = everything.filter((u) => inRange(u.t, range)).length - uses.length
   const timed = useMemo(
     () => ({
       uses: found.uses.filter((u) => inRange(u.t, range)),
@@ -124,6 +128,8 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
     return { exact: exactly, areas: areas(exactly, map, floor) }
   }, [exact, uses, map, shapes])
   const marks = useMemo(() => heatMarks(uses, where), [uses, where])
+  // Only the most common wall, until someone picks the ability.
+  const walls = useMemo(() => (exact ? usualWalls(uses).slice(0, ability === 'toxic-screen' ? undefined : 1) : []), [exact, uses, ability])
 
   /** The same circles as on Game plan. Always where they stood, unless the map shows where it landed. */
   const top = useMemo(() => {
@@ -293,9 +299,9 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
           label="Map shows"
           value={where}
           choices={[
-            { value: 'exact', label: 'Exact spots' },
-            { value: 'stood', label: 'Heatmap' },
-            ...(isWeapon ? [] : [{ value: 'landed' as const, label: 'Landed' }]),
+            { value: 'exact', label: isWeapon ? 'Exact spots' : 'Landed' },
+            { value: 'stood', label: isWeapon ? 'Heatmap' : 'Stood' },
+            ...(isWeapon ? [] : [{ value: 'landed' as const, label: 'Heatmap' }]),
           ]}
           // Aim lines belong to the heatmap.
           onChange={(w) => restart({ where: w, facing: w === 'stood' && params.facing })}
@@ -322,7 +328,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
             {!isWeapon && ability && isAimed(ability) && (
               <label className="check">
                 <input type="checkbox" checked={facing.length > 0} onChange={(e) => change({ facing: e.target.checked, where: 'stood' })} />
-                Show aim direction on the heatmap
+                Show aim direction from where they stood
               </label>
             )}
             {!isWeapon && found.abilities.length > 0 && (
@@ -358,6 +364,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
           info={info}
           shapes={shapes}
           marks={marks}
+          walls={walls}
           spots={spots}
           open={open}
           pointed={pointed}
@@ -382,7 +389,13 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
           onTime={(t) => change({ time: t }, true)}
           legend={
             <>
-              <Key where={where} open={open} uses={uses} empty={uses.length === 0} />
+              <Key where={where} open={open} uses={uses} />
+              {left > 0 && !open && <span>{count(left, 'use')} not shown, because we don't know where {left === 1 ? 'it' : 'they'} landed</span>}
+              {walls.length > 0 && !open && (
+                <span>
+                  <i className="key-wall" /> Viper's wall, and how often it goes there
+                </span>
+              )}
               {showHits && (
                 <span className="key-hits">
                   <HitMark kind="shooter" /> Shooter <HitMark kind="death" /> Death ({hits.kills})
@@ -416,10 +429,11 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
           </div>
         ) : uses.length === 0 ? (
           <NothingFound
-            title={isWeapon ? `No ${weapon} rounds here` : kinds.length === 0 ? 'Pick some utility' : picked?.length === 1 ? `${who} used none of this here` : 'None of this utility here'}
+            title={left > 0 ? "We don't know where these landed" : isWeapon ? `No ${weapon} rounds here` : kinds.length === 0 ? 'Pick some utility' : picked?.length === 1 ? `${who} used none of this here` : 'None of this utility here'}
             kinds={isWeapon ? [] : found.used.filter((k) => !kinds.includes(k))}
             onKind={(k) => change({ kinds: [...kinds, k], ability: null, when: 'all' })}
             actions={[
+              left > 0 && { label: 'Show where they stood', go: () => restart({ where: 'stood' }) },
               range && { label: 'Show all times', go: () => change({ time: null }) },
               (ability || patch || comp || (when !== 'all' && !isWeapon)) && { label: 'Clear "More"', go: () => change({ ability: null, patch: null, comp: null, when: 'all' }) },
               side !== 'both' && { label: 'Show both sides', go: () => restart({ side: 'both' }) },
@@ -435,7 +449,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
               <p className="muted">
                 No exact spot was used in {REPEATED} or more rounds.{' '}
                 <button type="button" className="text-button" onClick={() => restart({ where: 'stood' })}>
-                  Show the heatmap
+                  {isWeapon ? 'Show the heatmap' : 'Show where they stood'}
                 </button>
               </p>
             )}
@@ -449,7 +463,7 @@ function Report({ habits, map, info, shapes, targets, params }: ReportData) {
         )}
         {uses.length > 0 && (
           <MoreDetails
-            {...{ habits, sample, info, side, view, weapon, label, league, timed, entries: found.entries, top, total, others, spot, ability, open }}
+            {...{ habits, sample, info, side, view, where, weapon, label, league, timed, entries: found.entries, top, total, others, spot, ability, open }}
             sentence={takeaway({
               favorite: isWeapon ? `${possessive(who)} favorite ${weapon} spot` : `${possessive(who)} favorite spot for ${inText === 'this utility' ? 'utility' : inText}`,
               side: phrase,
@@ -471,7 +485,7 @@ const PHASE_LABEL: Record<Phase, string> = { before: 'Setup', during: 'Before pl
 const withRounds = (options: Option[]) => options.map((o) => ({ value: o.value, name: o.name, detail: count(o.count, 'round') }))
 
 /** What the colors and marks on the map mean right now. */
-function Key({ where, open, uses, empty }: { where: Where; open: Group | null; uses: ReturnType<typeof abilityUses>; empty: boolean }) {
+function Key({ where, open, uses }: { where: Where; open: Group | null; uses: ReturnType<typeof abilityUses> }) {
   if (open && open.kind !== 'circle') {
     return (
       <>
@@ -495,17 +509,14 @@ function Key({ where, open, uses, empty }: { where: Where; open: Group | null; u
       </>
     )
   }
-  if (empty) return null
+  if (uses.length === 0) return null
   const away = uses.filter(landsAway).length
-  const smokes = uses.filter((u) => u.ability && kindOf(u.ability) === 'smokes').length
   const text =
-    where === 'landed'
-      ? 'Smokes and walls show an estimated landing spot, the rest where the player stood'
-      : where === 'stood' || away === 0
-        ? 'Shows where the player stood'
-        : away === uses.length
-          ? 'Smokes show about where they land'
-          : `${away < smokes ? 'Most smokes' : 'Smokes'} show about where they land, the rest where the player stood`
+    where === 'stood' || uses[0]!.ability === null
+      ? 'Shows where the player stood'
+      : away === 0
+        ? 'Shows where it was used'
+        : `Landing spots are estimated${away < uses.length ? '. The rest shows where it was used' : ''}`
   return (
     <>
       <span>{text}</span>
@@ -562,6 +573,7 @@ interface MoreDetailsProps {
   info: MapInfo
   side: ReportParams['side']
   view: ReportParams['view']
+  where: Where
   weapon: string
   label: (player: string) => string
   league: ReturnType<typeof openLeague> | null
@@ -579,7 +591,7 @@ interface MoreDetailsProps {
 }
 
 /** The cards that go deeper than the map. */
-function MoreDetails({ habits, sample, info, side, view, weapon, label, league, timed, entries, top, total, others, spot, ability, open, sentence, onSpot }: MoreDetailsProps) {
+function MoreDetails({ habits, sample, info, side, view, where, weapon, label, league, timed, entries, top, total, others, spot, ability, open, sentence, onSpot }: MoreDetailsProps) {
   const isWeapon = view !== 'abilities'
   // The open spot's rounds, or all of them.
   const rounds = roundsOf(open?.uses ?? (isWeapon ? timed.entries.filter((e) => e.had_at_start && e.positions.length > 0) : timed.uses), sample.rounds)
@@ -600,7 +612,7 @@ function MoreDetails({ habits, sample, info, side, view, weapon, label, league, 
         <section className="card" aria-labelledby="spots-title">
           <div className="card-head">
             <h2 id="spots-title" className="card-title">
-              Top areas
+              {isWeapon || where === 'landed' ? 'Top areas' : 'Top areas they stood in'}
             </h2>
             <span className="muted">{outOf(total, sample.rounds.length)} rounds</span>
           </div>

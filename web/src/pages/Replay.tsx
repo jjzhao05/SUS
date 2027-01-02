@@ -17,6 +17,7 @@ import { toSearch } from '../lib/params.ts'
 import { frameAt, killsOf } from '../lib/replay.ts'
 import { createRouter } from '../lib/route.ts'
 import { bigMoments, sceneAt, stopAt, type ReplayView } from '../lib/scene.ts'
+import { shapesAt } from '../lib/abilityShapes.ts'
 import { scores, scoreText } from '../lib/score.ts'
 
 export function ReplayPage() {
@@ -100,6 +101,12 @@ function Watch({ habits, maps, shapes, params, rounds, chosen, onChoose }: Watch
     const theirs = others.status === 'ready' ? others.data.abilities.filter((u) => u.round === round && u.phase === 'during' && u.side === 'defense') : []
     return [...attackers, ...theirs].sort((a, b) => a.t - b.t)
   }, [attackers, others, round])
+  // Viper usually puts her wall down before the round starts.
+  const shaped = useMemo(() => {
+    const early = [...habits.abilities, ...(others.status === 'ready' ? others.data.abilities : [])]
+      .filter((u) => u.round === round && u.phase === 'before' && u.ability === 'toxic-screen')
+    return [...new Set(early), ...casts]
+  }, [habits, others, round, casts])
 
   const shape = shapes?.maps[map]
   const router = useMemo(() => (shape ? createRouter(shape) : null), [shape])
@@ -114,6 +121,10 @@ function Watch({ habits, maps, shapes, params, rounds, chosen, onChoose }: Watch
 
   const [view, setView] = useState<ReplayView>('defenders')
   const [names, setNames] = useState(false)
+  const drawn = useMemo(
+    () => shapesAt(view === 'defenders' ? shaped.filter((c) => c.side === 'defense') : shaped, t, shape?.walls ?? null),
+    [shaped, view, t, shape],
+  )
   const frame = film && frameAt(film.replay, film.paths, t)
   const scene = film && frame && sceneAt({ replay: film.replay, frame, kills: film.kills, casts, t, view })
 
@@ -130,7 +141,7 @@ function Watch({ habits, maps, shapes, params, rounds, chosen, onChoose }: Watch
       middle={
         film && scene ? (
           <>
-            <ReplayMap key={map} {...{ map, info, shapes, scene, names }} replay={film.replay} onNames={setNames} />
+            <ReplayMap key={map} {...{ map, info, shapes, scene, names }} drawn={drawn} replay={film.replay} onNames={setNames} />
             <ReplayStrip
               {...film}
               {...{ t, playing, speed, pauses }}

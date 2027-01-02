@@ -1,5 +1,6 @@
 import { useCallback, useImperativeHandle, useMemo, useState, type ReactNode, type Ref } from 'react'
 import type { MapInfo, MapShapesFile, OperatorHit, XY } from '../data/types.ts'
+import type { Wall } from '../lib/abilityShapes.ts'
 import type { Group } from '../lib/exact.ts'
 import type { Circle } from '../lib/labels.ts'
 import type { Mark } from '../lib/marks.ts'
@@ -24,6 +25,8 @@ interface Props {
   marks: Mark[]
   /** Exact spots and, for the zoomed-out map, the areas around them. Null shows only the heatmap. */
   spots: { exact: Group[]; areas: Group[] } | null
+  /** Where they usually put Viper's wall. */
+  walls: Wall[]
   open: Group | null
   /** What the pointer is on in the list. */
   pointed: Group | null
@@ -47,7 +50,7 @@ const SPOT_ZOOM = 18
 
 /** The map on the Habits page. It zooms, and shows each spot as a badge. */
 export function SpotMap({
-  ref, map, info, shapes, marks, spots, open, pointed, hits, facing, description, names, onNames, groupAt, onHover, onOpen, tip,
+  ref, map, info, shapes, marks, spots, walls, open, pointed, hits, facing, description, names, onNames, groupAt, onHover, onOpen, tip,
 }: Props) {
   const view = useZoomMap({ map, info, shapes, most: MAX_ZOOM })
   const { clip, shape, projection, size, zoom, scale, fit, left, top, place, pixels, visible, flyTo, latest } = view
@@ -148,6 +151,9 @@ export function SpotMap({
     else choose(found)
   }
 
+  const chosen = new Set((under?.groups ?? (pointed ? [pointed] : openSpot ? [openSpot] : [])).flatMap((g) => g.uses))
+  const isOff = (wall: Wall) => chosen.size > 0 && !wall.uses.some((u) => chosen.has(u))
+
   const ring = under ? { ...under, radius: spots ? under.radius + 5 : under.radius } : pointed && zoomRing(pointed)
   function zoomRing(group: Group) {
     return { ...place(group.xy), radius: group.kind === 'circle' ? group.radius * scale : Math.max(group.radius * scale, 24) }
@@ -190,6 +196,14 @@ export function SpotMap({
           <g clipPath={shape ? `url(#${clip})` : undefined}>
             {piles.map((pile, i) => (
               <circle key={i} cx={pile.x} cy={pile.y} r={pile.radius * 2.3} fill={`url(#${clip}-${i})`} />
+            ))}
+          </g>
+          {walls.map((wall, i) => (
+            <polygon key={i} className="usual-wall" data-through="" data-off={isOff(wall) ? '' : undefined} points={wall.corners.map(place).map(({ x, y }) => `${x},${y}`).join(' ')} />
+          ))}
+          <g clipPath={shape ? `url(#${clip})` : undefined}>
+            {walls.map((wall, i) => (
+              <polygon key={i} className="usual-wall" data-off={isOff(wall) ? '' : undefined} fillOpacity={0.3 + 0.6 * wall.share} points={wall.corners.map(place).map(({ x, y }) => `${x},${y}`).join(' ')} />
             ))}
           </g>
           {faint.map((dot, i) => (
@@ -240,6 +254,14 @@ export function SpotMap({
           </button>
         )
       })}
+      {walls.map((wall, i) => {
+        const [a, b] = [place(wall.corners[0]!), place(wall.corners[2]!)]
+        return !isOff(wall) && (
+          <span key={i} className="wall-share" style={at({ x: a.x + (b.x - a.x) * 0.4, y: a.y + (b.y - a.y) * 0.4 })}>
+            {Math.round(100 * wall.share)}%
+          </span>
+        )
+      })}
       {openSpot?.kind === 'smoke' && (
         <span className="spot-button" style={at(place(openSpot.xy))}>
           <Badge group={openSpot} radius={19} heat={heatOf(openSpot.rounds, spots?.exact[0]?.rounds ?? 0)} />
@@ -272,18 +294,15 @@ function Smoke({ group, at, radius, stood }: SmokeProps) {
   return (
     <>
       <circle className="smoke-land" cx={at.x} cy={at.y} r={radius} />
-      {stood.map(({ x, y }, i) => {
-        const [dx, dy] = [at.x - x, at.y - y]
-        return (
-          <path
-            key={i}
-            className="smoke-line"
-            // Many lines on top of each other would hide the map.
-            strokeOpacity={Math.min(0.5, 0.12 + 6 / group.uses.length)}
-            d={`M${x} ${y}Q${x + dx / 2 - dy * 0.15} ${y + dy / 2 + dx * 0.15} ${at.x} ${at.y}`}
-          />
-        )
-      })}
+      {stood.map(({ x, y }, i) => (
+        <path
+          key={i}
+          className="smoke-line"
+          // Many lines on top of each other would hide the map.
+          strokeOpacity={Math.min(0.5, 0.12 + 6 / group.uses.length)}
+          d={`M${x} ${y}L${at.x} ${at.y}`}
+        />
+      ))}
       {stood.map(({ x, y }, i) => (
         <circle key={i} className="spot-use" cx={x} cy={y} r="3.5" />
       ))}
